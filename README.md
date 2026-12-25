@@ -6,9 +6,24 @@ Relay передаёт голос со встроенного микрофона
 
 ## Скачать
 
-[Relay 1.0.1 для Android ARM64](https://github.com/aessqqwx/relay-android/releases/download/v1.0.1/Relay-1.0.1-debug.apk) · 85 МБ
+[**Скачать Relay 1.0.1 APK**](https://github.com/aessqqwx/relay/releases/download/v1.0.1/Relay-1.0.1-debug.apk) · 85 МБ
 
-Это отладочная сборка с тренировкой и офлайн-распознаванием. Установи APK на Android 12 или новее. Тест Bluetooth на Infinix и AirPods ещё впереди.
+Полная отладочная сборка для Android 12+ и ARM64. Открой скачанный APK на телефоне и подтверди установку. Тест Bluetooth на Infinix и AirPods ещё впереди. [Страница релиза](https://github.com/aessqqwx/relay/releases/tag/v1.0.1)
+
+## Что умеет Relay
+
+- Передаёт речь со встроенного микрофона в Bluetooth-наушник, в том числе при переключении в другое приложение.
+- Показывает уровень сигнала и предлагает режим «Класс» с шумоподавлением на базе RNNoise.
+- Делит текст или аудиозапись на фразы для тренировки. Речь распознаётся локально через Whisper.
+- Работает без аккаунта Relay и обрабатывает звук на телефоне.
+
+## Скриншоты
+
+![Пять экранов Relay на Android 14 — первый запуск, разрешения, выбор гарнитуры, живая связь и тренировка](docs/screenshots/relay.png)
+
+[Первый запуск](docs/screenshots/welcome.png) · [Разрешения](docs/screenshots/permissions.png) · [Гарнитура](docs/screenshots/headset.png) · [Связь](docs/screenshots/live.png) · [Тренировка](docs/screenshots/practice.png)
+
+Скриншоты сняты в тестовой среде Android 14 с имитацией подключения AirPods.
 
 ## Первый запуск
 
