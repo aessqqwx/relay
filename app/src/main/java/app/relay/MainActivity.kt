@@ -1,0 +1,295 @@
+package app.relay
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.content.*
+import android.database.ContentObserver
+import android.media.*
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.relay.bluetooth.*
+import app.relay.practice.Narrator
+import app.relay.practice.Practice
+import app.relay.session.*
+import app.relay.ui.*
+import kotlinx.coroutines.*
+
+internal class LocalDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}
+
+class MainActivity : ComponentActivity() {
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    private val selection by lazy { Selection(this) }
+    private val practice: Practice by viewModels()
+    private val main = Handler(Looper.getMainLooper())
+    private var devices by mutableStateOf(Devices())
+    private var output by mutableStateOf<Output?>(null)
+    private var selectedAddress by mutableStateOf<String?>(null)
+    private var volume by mutableIntStateOf(0)
+    private val minVolume by lazy { audio.getStreamMinVolume(AudioManager.STREAM_MUSIC) }
+    private val maxVolume by lazy { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+    private var classroom by mutableStateOf(false)
+    private var screen by mutableStateOf(Page.Home)
+    private var returnTo by mutableStateOf(Page.Home)
+    private var missing by mutableStateOf<PermissionStep?>(null)
+    private var denied by mutableStateOf(false)
+    private var test by mutableStateOf(false)
+    private var practicePermission = false
+    private var deviceQuery: Job? = null
+    private val scope = MainScope()
+
+    private val callback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) refreshDevices()
+        }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            if (removed.any { it.id == output?.id }) {
+                output = null
+                practice.onDevice(null)
+                if (selection.manual != null) selection.select(null)
+            }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) refreshDevices()
+        }
+    }
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refreshDevices()
+    }
+
+    private val volumeObserver = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) { readVolume() }
+    }
+
+    private val request = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        denied = !granted
+        if (practicePermission) {
+            practicePermission = false
+            practice.automatic = granted
+            if (!granted) report(R.string.mic_needed)
+        }
+        checkAccess()
+        refreshDevices()
+    }
+
+    private val pickAudio = registerForActivityResult(LocalDocument()) {
+        it?.let { uri -> practice.import(uri, true) }
+    }
+    private val pickText = registerForActivityResult(LocalDocument()) {
+        it?.let { uri -> practice.import(uri, false) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        classroom = selection.classroom
+        selectedAddress = selection.address
+        checkAccess()
+        screen = when {
+            RelayService.controller.current.active -> Page.Home
+            savedInstanceState != null -> Page.valueOf(savedInstanceState.getString("page") ?: "Home")
+            missing != null -> Page.Welcome
+            selectedAddress == null -> Page.Devices
+            else -> Page.Home
+        }
+        returnTo = Page.valueOf(savedInstanceState?.getString("return") ?: "Home")
+        if (!BuildConfig.PRACTICE) {
+            if (screen == Page.Practice) screen = Page.Home
+            if (returnTo == Page.Practice) returnTo = Page.Home
+        }
+        test = RelayService.controller.current.active && savedInstanceState?.getBoolean("test") == true
+        practicePermission = savedInstanceState?.getBoolean("practicePermission") == true
+        if (BuildConfig.PRACTICE) scope.launch(Dispatchers.IO) {
+            Narrator.cleanCache(applicationContext)
+        }
+        // Even while in another app, a manually selected port can disappear and
+        // its system ID can be reused. Invalidate it without querying in background.
+        audio.registerAudioDeviceCallback(callback, main)
+        setContent {
+            val state by RelayService.controller.state.collectAsStateWithLifecycle()
+            RelayApp(
+                page = screen, navigate = ::navigate, step = missing, denied = denied,
+                practiceAccess = returnTo == Page.Practice,
+                request = ::ask, settings = ::appSettings,
+                devices = devices, selectedAddress = selectedAddress,
+                selected = output, pick = ::choose,
+                bluetooth = { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                session = state, test = test, toggle = ::toggle, classroom = classroom,
+                setClass = {
+                    classroom = it
+                    selection.classroom = it
+                    RelayService.configure(it)
+                },
+                volume = volume, minVolume = minVolume, maxVolume = maxVolume,
+                setVolume = ::changeVolume, chat = ::openChat,
+                practice = practice, auto = ::setAutomatic,
+                file = { isAudio ->
+                    try {
+                        if (isAudio) pickAudio.launch(arrayOf("audio/*"))
+                        else pickText.launch(arrayOf("text/plain"))
+                    } catch (_: ActivityNotFoundException) {
+                        report(R.string.open_error)
+                    }
+                },
+            )
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("page", screen.name)
+        outState.putString("return", returnTo.name)
+        outState.putBoolean("practicePermission", practicePermission)
+        outState.putBoolean("test", test)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, volumeObserver)
+        val filter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(android.bluetooth.BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, RECEIVER_EXPORTED)
+        else registerReceiver(receiver, filter)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkAccess()
+        refreshDevices()
+        readVolume()
+    }
+
+    override fun onStop() {
+        practice.stop()
+        deviceQuery?.cancel()
+        contentResolver.unregisterContentObserver(volumeObserver)
+        unregisterReceiver(receiver)
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        audio.unregisterAudioDeviceCallback(callback)
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun navigate(to: Page) {
+        if (screen == Page.Practice && to != screen) practice.stop()
+        if (to == Page.Devices || to == Page.Access) {
+            if (screen == Page.Home || screen == Page.Practice) returnTo = screen
+            denied = false
+            if (to == Page.Devices && !allowed(Manifest.permission.BLUETOOTH_CONNECT)) {
+                screen = Page.Access
+                return
+            }
+        }
+        screen = if (to == Page.Back) returnTo else to
+        if (screen == Page.Access) checkAccess()
+    }
+
+    private fun checkAccess() {
+        if (!allowed(Manifest.permission.RECORD_AUDIO)) practice.automatic = false
+        missing = when {
+            !allowed(Manifest.permission.BLUETOOTH_CONNECT) -> PermissionStep.Bluetooth
+            !allowed(Manifest.permission.RECORD_AUDIO) -> PermissionStep.Microphone
+            Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS) -> PermissionStep.Notification
+            !notificationsReady() -> PermissionStep.Settings
+            else -> null
+        }
+        if (screen == Page.Access) {
+            if (returnTo == Page.Practice && allowed(Manifest.permission.BLUETOOTH_CONNECT)) screen = Page.Devices
+            else if (missing == null) screen = if (output != null) returnTo else Page.Devices
+        } else if (screen == Page.Devices && missing == PermissionStep.Bluetooth) {
+            screen = Page.Access
+        }
+    }
+
+    private fun ask() {
+        val permission = missing?.permission
+        if (permission == null || denied && !shouldShowRequestPermissionRationale(permission)) appSettings()
+        else request.launch(permission)
+    }
+
+    private fun setAutomatic(enable: Boolean) {
+        if (enable && !allowed(Manifest.permission.RECORD_AUDIO)) {
+            practicePermission = true
+            request.launch(Manifest.permission.RECORD_AUDIO)
+        } else practice.automatic = enable
+    }
+
+    private fun refreshDevices() {
+        if (isDestroyed) return
+        deviceQuery?.cancel()
+        deviceQuery = scope.launch {
+            devices = withContext(Dispatchers.IO) { applicationContext.devices() }
+            output = selection.resolve(devices)
+            practice.onDevice(output)
+            readVolume()
+        }
+    }
+
+    private fun choose(address: String?, route: Output?) {
+        selection.select(address, route)
+        selectedAddress = address
+        output = selection.resolve(devices)
+        if (output != null) screen = returnTo
+        else open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+    }
+
+    private fun toggle(check: Boolean) {
+        if (RelayService.controller.current.active) {
+            RelayService.stop()
+            test = false
+            return
+        }
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        checkAccess()
+        if (missing != null) return navigate(Page.Access)
+        val target = output ?: return navigate(Page.Devices)
+        test = check
+        RelayService.start(this, target, classroom)
+    }
+
+    private fun readVolume() {
+        volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    private fun changeVolume(value: Int) {
+        if (output == null || RelayService.controller.current.phase == Phase.Reconnecting) return
+        runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0) }
+            .onFailure { report(R.string.volume_error) }
+        readVolume()
+    }
+
+    private fun openChat() {
+        val direct = packageManager.getLaunchIntentForPackage("com.openai.chatgpt")
+        if (direct != null && runCatching { startActivity(direct) }.isSuccess) return
+        open(Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/")))
+    }
+
+    private fun appSettings() {
+        if (missing == PermissionStep.Settings) {
+            open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        } else open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    private fun open(intent: Intent) {
+        runCatching { startActivity(intent) }.onFailure { report(R.string.open_error) }
+    }
+
+    private fun report(id: Int) = Toast.makeText(this, id, Toast.LENGTH_LONG).show()
+}

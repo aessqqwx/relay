@@ -1,0 +1,57 @@
+package app.relay.audio;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+/** Exercise the actual JNI exports on the host with the same direct-buffer contract as Kotlin. */
+class NativeEngine {
+    native long create(int mode);
+    native int process(long id, ByteBuffer input, ByteBuffer output);
+    native int reset(long id, int mode);
+    native void prepareReset();
+    native int voice(long id);
+    native void destroy(long id);
+
+    static void require(boolean valid) {
+        if (!valid) throw new AssertionError("JNI contract failed");
+    }
+
+    public static void main(String[] args) throws Exception {
+        System.loadLibrary("relay_engine");
+        var api = new NativeEngine();
+        require(api.create(-1) == 0);
+        long handle = api.create(0);
+        require(handle != 0 && api.create(1) == 0);
+        var input = ByteBuffer.allocateDirect(960).order(ByteOrder.LITTLE_ENDIAN);
+        var output = ByteBuffer.allocateDirect(960).order(ByteOrder.LITTLE_ENDIAN);
+        var storage = ByteBuffer.allocateDirect(962);
+        require(api.process(handle, input, input) == -1);
+        require(api.process(handle, storage.slice(0, 960), storage.slice(2, 960)) == -1);
+        require(api.process(handle, null, output) == -1);
+        require(api.process(handle, input, null) == -1);
+        require(api.process(handle, ByteBuffer.allocate(960), output) == -1);
+        require(api.process(handle, input, output.asReadOnlyBuffer()) == -1);
+        require(api.process(handle, input, ByteBuffer.allocateDirect(958)) == -1);
+        require(api.process(handle, input.asReadOnlyBuffer(), output) == 0);
+        require(api.reset(handle, -1) == -1);
+        var foreign = new java.util.concurrent.FutureTask<>(() -> api.process(handle, input, output));
+        new Thread(foreign).start();
+        require(foreign.get() == -1);
+        input.putShort(0, (short) 16000);
+        require(api.process(handle, input, output) == 16000 && output.getShort(0) == 16000);
+        for (int i = 0; i < 10; ++i) {
+            api.prepareReset();
+            require(api.reset(handle, i % 2) == 0);
+            require(api.process(handle, input, output) == 16000);
+            require(api.voice(handle) >= 0 && api.voice(handle) <= 1000);
+        }
+        api.destroy(handle);
+        api.destroy(handle);
+        require(api.process(handle, input, output) == -1);
+        long fresh = api.create(1);
+        require(fresh != 0 && fresh != handle);
+        require(api.voice(handle) == -1 && api.voice(fresh) == 0);
+        api.destroy(fresh);
+        System.out.println("JNI smoke test passed");
+    }
+}

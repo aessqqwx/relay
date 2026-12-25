@@ -1,0 +1,8 @@
+<resources>
+    <color name="ink">#101314</color>
+    <style name="RelayTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:windowSplashScreenBackground">@color/ink</item>
+        <item name="android:colorAccent">#B8F46E</item>
+    </style>
+</resources>

@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+.tools/
+.idea/
+local.properties
+**/build/
+
+/relay-source.zip
+/relay-debug.apk
+
+/native/target/
+/Relay*.apk
+/Relay*.zip
