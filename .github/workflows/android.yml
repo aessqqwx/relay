@@ -3,6 +3,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing draft release tag to receive the verified APK
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -18,7 +23,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - name: Install Android tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.0.13004108" "cmake;3.22.1"
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;28.0.13004108 cmake;3.22.1"
       - name: Check native engine
         working-directory: native
         run: |
@@ -37,3 +44,27 @@ jobs:
           name: relay-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  attach-to-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != ''
+    needs: debug-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-debug
+      - name: Attach verified APK to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAY_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELAY_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          draft=$(gh release view "$RELAY_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$draft"
+          apk="Relay-${RELAY_TAG#v}-debug.apk"
+          mv app-debug.apk "$apk"
+          sha256sum "$apk"
+          gh release upload "$RELAY_TAG" "$apk" --repo "$GITHUB_REPOSITORY"
