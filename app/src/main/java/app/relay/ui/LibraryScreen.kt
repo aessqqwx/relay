@@ -34,11 +34,14 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
     val ready = !practice.busy && !practice.libraryWorking
     val slots = practice.openTitles
     val entries = practice.catalog
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 30.dp),
+    val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val phrases=localPhrases()
+    Collapsing("Библиотека",{ if(scroll.firstVisibleItemIndex>0) 1000f else scroll.firstVisibleItemScrollOffset.toFloat() }) {
+    LazyColumn(Modifier.fillMaxSize(),state=scroll, contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 30.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { Title("Библиотека") }
+                Text("Добавить материал", Modifier.weight(1f),color=Accent)
                 FilledIconButton({
                     if (practice.draft) open()
                     else if (practice.count >= 3) warning = "Закрой один из трёх открытых файлов."
@@ -59,7 +62,8 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
                     if (saying != null) {
                         Secondary("Прервать · $saying") { practice.stop() }
                     } else {
-                        for (row in listOf(listOf("Повтори","Медленнее"), listOf("Пропусти","Стоп"))) {
+                        if(phrases.isEmpty()) Detail("Добавь фразы в настройках «Ваши данные».")
+                        for (row in phrases.chunked(2)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for (value in row) {
                                     TextButton(
@@ -130,6 +134,7 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
             }
         }
         item { Detail("Записи диктофона доступны только в текущем сеансе. Для аудиофайлов сохраняется ссылка на оригинал.") }
+    }
     }
     warning?.let {
         AlertDialog(onDismissRequest = { warning = null }, text = { Text(it) },

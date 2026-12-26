@@ -99,9 +99,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (!lookPrefs.getBoolean("public16", false)) {
+            deleteSharedPreferences("school")
+            lookPrefs.edit().putBoolean("public16",true).apply()
+        }
         volumeControlStream = AudioManager.STREAM_MUSIC
         look = Appearance(
             accent = AccentTone.entries.firstOrNull { it.name == lookPrefs.getString("accent", null) } ?: AccentTone.Ember,
+            lite = lookPrefs.getBoolean("lite",false),
+            technical = lookPrefs.getBoolean("technical",false),
             fast = lookPrefs.getBoolean("fast",true),
             scale = lookPrefs.getFloat("scale",1f),
             snow = lookPrefs.getBoolean("snow", true),
@@ -113,7 +119,7 @@ class MainActivity : ComponentActivity() {
         checkAccess()
         screen = when {
             RelayService.controller.current.active -> Page.Home
-            savedInstanceState != null -> Page.valueOf(savedInstanceState.getString("page") ?: "Home")
+            savedInstanceState != null -> Page.entries.find { it.name == savedInstanceState.getString("page") } ?: Page.Home
             !lookPrefs.getBoolean("onboarded",false) -> Page.Welcome
             else -> Page.Home
         }
@@ -250,6 +256,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         practice.leaveScreen()
+        if(isFinishing && getSharedPreferences("public",0).getBoolean("erase",true)) practice.clearRecordings()
         deviceQuery?.cancel()
         contentResolver.unregisterContentObserver(volumeObserver)
         unregisterReceiver(receiver)
@@ -275,7 +282,7 @@ class MainActivity : ComponentActivity() {
                 it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight &&
                     it.refreshRate <= 120.5f
             }.maxOfOrNull { it.refreshRate }
-            val preferred = if (hz != null && hz >= 90f && look.fast) hz else 0f
+            val preferred = if (hz != null && hz >= 90f && look.fast && !look.lite) hz else 0f
             if (window.attributes.preferredRefreshRate != preferred)
                 window.attributes = window.attributes.apply { preferredRefreshRate = preferred }
         }
@@ -284,7 +291,7 @@ class MainActivity : ComponentActivity() {
     private fun saveAppearance(value: Appearance) {
         look = value
         refreshRate()
-        lookPrefs.edit().putString("accent", value.accent.name).putBoolean("snow", value.snow)
+        lookPrefs.edit().putBoolean("technical",value.technical).putBoolean("lite",value.lite).putString("accent", value.accent.name).putBoolean("snow", value.snow)
             .putBoolean("fast",value.fast).putFloat("scale",value.scale)
             .putBoolean("motion", value.motion).putBoolean("blur", value.blur).apply()
     }
@@ -297,7 +304,7 @@ class MainActivity : ComponentActivity() {
         if ((to == Page.Practice || to == Page.Library) && RelayService.controller.current.active) return
         if (screen == Page.Practice && to != screen) practice.leaveScreen()
         if (to == Page.Devices || to == Page.Access) {
-            if (screen == Page.Home || screen == Page.Practice || screen == Page.Library) returnTo = screen
+            if (screen in tabs || screen == Page.Permissions) returnTo = screen
             denied = false
             if (to == Page.Devices && !allowed(Manifest.permission.BLUETOOTH_CONNECT)) {
                 screen = Page.Access

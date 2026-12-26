@@ -149,6 +149,9 @@ pub struct Engine {
     envelope: f32,
     fade_in: bool,
     pub speech: f32,
+    threshold: f32,
+    attenuation: f32,
+    reduction: f32,
 }
 
 impl Engine {
@@ -187,7 +190,20 @@ impl Engine {
             envelope: 0.0,
             fade_in: true,
             speech: 0.0,
+            threshold: THRESHOLD,
+            attenuation: 0.0,
+            reduction: 1.0,
         }
+    }
+
+    pub fn tune(&mut self, db: i32, attenuation: i32) -> i32 {
+        if self.recorder.is_some() || !(-30..=-12).contains(&db) || !(0..=12).contains(&attenuation)
+        {
+            return -1;
+        }
+        self.threshold = THRESHOLD * 10_f32.powf((db + 18) as f32 / 20.);
+        self.attenuation = attenuation as f32;
+        0
     }
 
     pub fn process(&mut self, input: &[u8], output: &mut [u8]) -> i32 {
@@ -217,6 +233,14 @@ impl Engine {
             LiveMode::Raw => &frame,
             LiveMode::Classroom => {
                 self.speech = self.denoiser.process_frame(&mut cleaned, &frame);
+                if self.attenuation > 0.0 {
+                    let target =
+                        10_f32.powf(-self.attenuation * (1.0 - self.speech.clamp(0., 1.)) / 20.);
+                    for sample in &mut cleaned {
+                        self.reduction += (target - self.reduction) * 0.002;
+                        *sample *= self.reduction;
+                    }
+                }
                 &cleaned
             }
             LiveMode::Whisper => {
@@ -234,8 +258,8 @@ impl Engine {
                     0.00013888
                 };
                 self.envelope += rate * (y.abs() - self.envelope);
-                if self.envelope > THRESHOLD {
-                    y *= (THRESHOLD / self.envelope).sqrt();
+                if self.envelope > self.threshold {
+                    y *= (self.threshold / self.envelope).sqrt();
                 }
             }
             if self.fade_in {

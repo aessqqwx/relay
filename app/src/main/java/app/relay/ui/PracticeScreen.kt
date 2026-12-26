@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
-                   auto: (Boolean) -> Unit, file: (Boolean) -> Unit) {
+                   voice: () -> Unit, file: (Boolean) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var discardOnGrant by rememberSaveable { mutableStateOf(false) }
     val mic = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -253,16 +253,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                     if (practice.hasAudio && selected != null) {
                         Primary("Слушать целиком") { practice.play(selected, true) }
                     }
-                    Detail("После строки")
-                    Options(listOf("Вручную","Таймер","Голос"), if (practice.timer > 0) 1 else if (practice.automatic) 2 else 0) {
-                        practice.setDelay(if (it == 1) 4 else 0)
-                        auto(it == 2)
-                    }
-                    if (practice.timer > 0) {
-                        Detail("Пауза ${practice.timer} с · без микрофона",Accent)
-                        Slider(practice.timer.toFloat(), { practice.setDelay(it.roundToInt()) }, valueRange = 1f..20f, steps = 18)
-                    } else if (practice.automatic) Detail("Держи телефон рядом. При сворачивании микрофон отключится.")
-
+                    TextButton(voice) { Text("Паузы и озвучка") }
                     if (selected != null) Primary(label(R.string.play, practice.index + 1)) { practice.play(selected) }
                     Detail(label(R.string.part, practice.index + 1, practice.parts.size), Accent)
                 }

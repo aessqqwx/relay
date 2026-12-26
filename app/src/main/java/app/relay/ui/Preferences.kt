@@ -1,0 +1,198 @@
+package app.relay.ui
+
+import android.content.*
+import android.provider.Settings
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import app.relay.BuildConfig
+import app.relay.bluetooth.Output
+import app.relay.practice.*
+import app.relay.session.SessionState
+import kotlin.math.roundToInt
+
+private val groups = listOf(
+    "Звук и связь" to listOf(
+        Triple(Page.Transmission,"Передача и кодеки",Icons.Default.Info),
+        Triple(Page.Profiles,"Пресеты и голос",Icons.Default.Star),
+        Triple(Page.Behavior,"Поведение сеанса",Icons.Default.Lock)),
+    "Озвучка и интерфейс" to listOf(
+        Triple(Page.Voice,"Озвучка и паузы",Icons.Default.PlayArrow),
+        Triple(Page.Protection,"Управление",Icons.Default.Build),
+        Triple(Page.Appearance,"Внешний вид",Icons.Default.Edit),
+        Triple(Page.Performance,"Производительность",Icons.Default.Settings)),
+    "Данные и система" to listOf(
+        Triple(Page.Storage,"Хранилище и кеш",Icons.Default.Delete),
+        Triple(Page.Data,"Ваши данные",Icons.Default.Share),
+        Triple(Page.Permissions,"Разрешения",Icons.Default.Check),
+        Triple(Page.Privacy,"Конфиденциальность",Icons.Default.Lock),
+        Triple(Page.Advanced,"Расширенные",Icons.Default.MoreVert))
+)
+private val hints = mapOf(Page.Transmission to "Bluetooth, микрофон, буфер",Page.Profiles to "Шумоподавление, усиление",
+    Page.Behavior to "Отключение наушников и аудиофокус",Page.Voice to "Голос, скорость, черновики",Page.Protection to "Пульт, кнопки, вибрация и батарея",
+    Page.Appearance to "Цвет, текст, значок и снег",Page.Performance to "Анимации и 120 Гц",Page.Storage to "Записи и временные файлы",
+    Page.Data to "Быстрые фразы, экспорт и импорт",Page.Permissions to "Доступ к устройствам и окнам", Page.Privacy to "Как Relay хранит информацию",
+    Page.Advanced to "Диагностика, отчёт и печать")
+
+@Composable
+internal fun SettingsScreen(source:()->Unit, go:(Page)->Unit) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    Collapsing("Настройки", { scroll.value.toFloat() }) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=16.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,leadingIcon={Icon(Icons.Default.Search,null)},
+                placeholder={Text("Поиск в настройках")},shape=RoundedCornerShape(24.dp))
+            var found = false
+            for ((group,entries) in groups) {
+                val rows = entries.filter { (group+" "+it.second+" "+hints[it.first]).contains(search.trim(),true) &&
+                    (BuildConfig.PRACTICE || it.first!=Page.Voice) }
+                if(rows.isEmpty()) continue
+                found = true
+                Detail(group,Accent)
+                Column(Modifier.clip(RoundedCornerShape(23.dp)).background(Plate)) {
+                    rows.forEachIndexed { index,(page,title,icon) ->
+                        if(index>0) HorizontalDivider(Modifier.padding(start=56.dp),color=Line)
+                        Row(Modifier.fillMaxWidth().clickable { go(page) }.padding(horizontal=14.dp,vertical=13.dp),
+                            verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Icon(icon,null,tint=Paper,modifier=Modifier.size(21.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(title,fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.SemiBold)
+                                Text(hints[page].orEmpty(),fontSize=12.sp,lineHeight=17.sp,color=Faint)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint=Faint)
+                        }
+                    }
+                }
+            }
+            if(!found) Detail("Ничего не найдено")
+            Entry("Relay "+BuildConfig.VERSION_NAME,"Исходный код на GitHub",click=source)
+            Detail("Локальная голосовая связь и чтение по строкам. Без аккаунта и сервера Relay.")
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+internal fun Collapsing(title:String, offset:()->Float, content:@Composable ColumnScope.()->Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    val motion=LocalMotion.current
+    val amount by remember(motion,density,offset) { derivedStateOf { if(motion) (offset()/density/90).coerceIn(0f,1f) else 0f } }
+    Column(Modifier.fillMaxSize()) {
+        Text(title,Modifier.padding(horizontal=18.dp,vertical=(11-6*amount).dp),fontSize=(30-10*amount).sp,lineHeight=(36-9*amount).sp,
+            fontWeight=FontWeight.ExtraBold,letterSpacing=(-.7).sp)
+        content()
+    }
+}
+
+@Composable
+internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, practice:Practice, auto:(Boolean)->Unit,
+    output:Output?, mode:Int, setMode:(Int)->Unit, session:SessionState, go:(Page)->Unit) = Body {
+    val context=LocalContext.current
+    val prefs=remember { context.getSharedPreferences("public",0) }
+    val selected=session.route ?: output
+    val free=!session.active && !practice.busy
+    Text(groups.flatMap { it.second }.first { it.first==page }.second,fontWeight=FontWeight.ExtraBold,fontSize=24.sp,lineHeight=29.sp)
+    when(page) {
+        Page.Transmission -> {
+            Detail("Источник",Accent)
+            Text("Встроенный микрофон · моно · 48 кГц PCM")
+            Detail("Медиавыход",Accent)
+            Text(selected?.let { it.name + if(it.a2dp) " · A2DP" else " · LE Audio" } ?: "Наушники не выбраны")
+            Detail("Кодек согласуют Android и наушники. Частота PCM относится к обработке внутри Relay. Профиль звонков SCO отключён.")
+            var buffer by remember { mutableIntStateOf(prefs.getInt("buffer",1)) }
+            Detail("Буфер передачи",Accent)
+            Options(listOf("20 мс","40 мс","80 мс"),buffer) { buffer=it; prefs.edit().putInt("buffer",it).apply() }
+            Detail("Меньше — быстрее, больше — устойчивее. Со следующего запуска связи. Android может увеличить минимум.")
+        }
+        Page.Profiles -> {
+            val modes=listOf(0,1,3)
+            Options(listOf("Обычный","Шумно","Шёпот"),modes.indexOf(mode)) { setMode(modes[it]) }
+            Detail(when(mode){1->"Срез гула и подавление шума RNNoise";3->"Усиление тихой речи до +6 дБ и выделение согласных";else->"Исходный голос с ограничением пиков"})
+            var level by remember(mode) { mutableIntStateOf(prefs.getInt("gain$mode",100)) }
+            Detail("Выходной уровень профиля · $level %")
+            Slider(level.toFloat(),{level=it.roundToInt(); prefs.edit().putInt("gain$mode",level).apply()},valueRange=25f..100f)
+            if(mode!=0) {
+                var db by remember(mode){ mutableIntStateOf(prefs.getInt("threshold$mode",-18)) }
+                Detail("Порог компрессора · $db дБFS")
+                Slider(db.toFloat(),{db=it.roundToInt(); prefs.edit().putInt("threshold$mode",db).apply()},valueRange=-30f..-12f,steps=17)
+            }
+            if(mode==1) {
+                var cut by remember { mutableIntStateOf(prefs.getInt("reduction",0)) }
+                Detail("Дополнительное подавление фона · $cut дБ")
+                Slider(cut.toFloat(),{cut=it.roundToInt();prefs.edit().putInt("reduction",cut).apply()},valueRange=0f..12f,steps=11)
+            }
+            Detail("Применяется при следующем запуске. Защитный лимитер всегда включён.")
+        }
+        Page.Behavior -> {
+            Toggle(prefs,"recover","Ждать повторного подключения","До 30 секунд для той же гарнитуры. Если выключить, сеанс завершится при отключении.",true)
+            Detail("При потере выхода Relay останавливает передачу и очищает очередь. Переключение на динамик запрещено. Потеря аудиофокуса завершает сеанс.")
+        }
+        Page.Voice -> {
+            if(practice.busy) Detail("Сначала останови воспроизведение.")
+            else {
+                Options(listOf("Вручную","Таймер","Голос"),if(practice.timer>0) 1 else if(practice.automatic) 2 else 0) {
+                    practice.setDelay(if(it==1) 4 else 0); auto(it==2)
+                }
+                if(practice.timer>0) {
+                    Detail("Пауза · ${practice.timer} с")
+                    Slider(practice.timer.toFloat(),{practice.setDelay(it.roundToInt())},valueRange=1f..20f,steps=18)
+                } else if(practice.automatic) Detail("Микрофон слушает ответ только на открытом экране.")
+            }
+            var speed by remember { mutableIntStateOf(prefs.getInt("speed",100)) }
+            Detail("Скорость чтения · $speed %")
+            Slider(speed.toFloat(),{ speed=it.roundToInt(); prefs.edit().putInt("speed",speed).apply() },valueRange=60f..160f,steps=19)
+            Toggle(prefs,"systemVoice","Голос Android","Предпочитать выбранный системный голос, если установлен офлайн для языка текста.",true)
+            Secondary("Синтез речи Android") {
+                runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }.onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            }
+            Toggle(prefs,"draft","Сохранять черновик","Восстанавливать текст после закрытия. Аудио не сохраняется.",false) {
+                if(it) prefs.edit().putString("draftText",practice.text).apply() else prefs.edit().remove("draftText").apply()
+            }
+        }
+        Page.Appearance -> {
+            Palette(look,update,true)
+            Detail("Размер текста · ${(look.scale*100).roundToInt()} %")
+            Slider(look.scale,{update(look.copy(scale=it))},valueRange=.9f..1.2f,steps=5)
+            Setting("Снег","Частицы на фоне",look.snow) { update(look.copy(snow=it)) }
+            Setting("Градиент и размытие","Мягкое свечение панелей",look.blur) { update(look.copy(blur=it)) }
+            if(look.lite || !look.motion) Detail("Для движения снега включи анимации и отключи облегчённый режим.")
+            IconChoice()
+            Secondary("Сбросить оформление") { update(Appearance()); changeIcon(context,0) }
+        }
+        Page.Performance -> {
+            Setting("До 120 Гц","Системный выбор доступной частоты",look.fast){ update(look.copy(fast=it)) }
+            Setting("Анимации","Переходы и движение снега",look.motion){ update(look.copy(motion=it)) }
+            Setting("Облегчённый режим","Отключает переходы, свечение, снег и запрос высокой частоты",look.lite){ update(look.copy(lite=it)) }
+        }
+        Page.Advanced -> {
+            Setting("Технические данные","Профиль, номер выхода и время обработки",look.technical){ update(look.copy(technical=it)) }
+            Toggle(prefs,"mono","Чёрно-белая печать","Запрашивать в системном диалоге",false)
+            Secondary("Задержка",free){ go(Page.Latency) }
+            Secondary("Диагностика звука"){ go(Page.Utilities) }
+            val report="Relay "+BuildConfig.VERSION_NAME+" · Android "+android.os.Build.VERSION.RELEASE+"\n"+session.phase+
+                " · mode "+mode+" · error "+session.error+"\n"+(session.meter?.toString() ?: "Нет активных измерений")
+            Detail("Снимок диагностики без имён и адресов")
+            Text(report,fontSize=13.sp)
+            Secondary("Поделиться отчётом"){ context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),null)) }
+        }
+        Page.Storage,Page.Data -> DataTools(page,practice,free,look,update)
+        else -> Unit
+    }
+}
+
+@Composable
+internal fun Toggle(prefs:SharedPreferences,key:String,title:String,description:String,default:Boolean,after:(Boolean)->Unit={}) {
+    var value by remember(key) { mutableStateOf(prefs.getBoolean(key,default)) }
+    Setting(title,description,value) { value=it; prefs.edit().putBoolean(key,it).apply(); after(it) }
+}

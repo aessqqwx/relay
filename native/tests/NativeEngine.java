@@ -9,6 +9,7 @@ class NativeEngine {
     native int process(long id, ByteBuffer input, ByteBuffer output);
     native int reset(long id, int mode);
     native void prepareReset();
+    native int tune(long id, int db, int reduction);
     native int voice(long id);
     native void destroy(long id);
 
@@ -42,6 +43,8 @@ class NativeEngine {
         for (int mode : new int[]{3, 0, 1, 3, 1, 0}) {
             api.prepareReset();
             require(api.reset(handle, mode) == 0);
+            require(api.tune(handle,-18,0)==0 && api.tune(handle,-42,0)==-1 && api.tune(handle,-18,13)==-1);
+            require(api.tune(handle,-20,6)==0);
             require(api.process(handle, input, output) == 16000);
             require(api.voice(handle) >= 0 && api.voice(handle) <= 1000);
         }

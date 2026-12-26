@@ -97,7 +97,7 @@ class PhoneMic(private val manager: AudioManager, private val muteOutput: () -> 
     }
 }
 
-class Headphones(private val manager: AudioManager, private val route: Output, private val rate: Int) : Closeable {
+class Headphones(private val manager: AudioManager, private val route: Output, private val rate: Int, private val blocks:Int = 4) : Closeable {
     lateinit var track: AudioTrack
         private set
     @Volatile private var armed = false
@@ -127,7 +127,7 @@ class Headphones(private val manager: AudioManager, private val route: Output, p
         track = AudioTrack.Builder().setAudioAttributes(speechAttributes)
             .setAudioFormat(format(rate, mask))
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(maxOf(minBytes, zeros.size * 4))
+            .setBufferSizeInBytes(maxOf(minBytes, zeros.size * blocks))
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
         check(track.setVolume(0f) == AudioTrack.SUCCESS)
         if (!track.setPreferredDevice(selected)) throw AudioFault(R.string.route_error)
@@ -164,10 +164,10 @@ class Headphones(private val manager: AudioManager, private val route: Output, p
         framesQueued += count
     }
 
-    fun unmute() {
+    fun unmute(gain:Float=1f) {
         armed = true
         if (!verified()) throw AudioFault(R.string.lost)
-        check(track.setVolume(1f) == AudioTrack.SUCCESS)
+        check(track.setVolume(gain) == AudioTrack.SUCCESS)
         if (invalidated) {
             silence()
             throw AudioFault(R.string.lost)

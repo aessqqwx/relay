@@ -2,70 +2,55 @@ package app.relay.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.relay.R
 
 @Composable
-internal fun Welcome(look: Appearance, update: (Appearance) -> Unit, finish: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("school",0) }
-    var step by rememberSaveable { mutableIntStateOf(0) }
-    var grade by rememberSaveable { mutableIntStateOf(prefs.getInt("class",9)) }
-    var quarter by rememberSaveable { mutableIntStateOf(prefs.getInt("quarter",0)) }
-    BackHandler(step > 0) { step-- }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(4) { LinearProgressIndicator(progress={ if (it <= step) 1f else 0f },modifier=Modifier.weight(1f)) }
-        }
-        AnimatedContent(step,Modifier.weight(1f),transitionSpec={
-            val move = if (targetState > initialState) 1 else -1
-            if (look.motion) (slideInHorizontally { it*move/3 } + fadeIn(tween(190)))
-                .togetherWith(slideOutHorizontally { -it*move/3 } + fadeOut(tween(150)))
-            else EnterTransition.None togetherWith ExitTransition.None
-        }, label="setup") { page ->
-            when (page) {
-                0 -> Body {
-                    Glass(Modifier.fillMaxWidth()) { GlyphField(Modifier.fillMaxWidth().height(160.dp)) }
-                    Text("Welcome to Relay",fontSize=40.sp,lineHeight=43.sp,letterSpacing=(-1.8).sp,fontWeight=FontWeight.Black)
-                    Detail("Голосовая связь, чтение по строкам и библиотека. Дневник доступен в настройках. Выбери оформление, остальное можно настроить позже.")
-                    Palette(look,update)
-                    Setting("Снег","Анимация на фоне",look.snow) { update(look.copy(snow=it)) }
-                }
-                1 -> Body {
-                    Title("Твой класс")
-                    Detail("Класс и четверть для дневника. Справочник ОГЭ доступен в любом классе.")
-                    Options((5..11).map { it.toString() },grade-5) { grade=it+5 }
-                    Detail("Четверть")
-                    Options(listOf("I","II","III","IV"),quarter) { quarter=it }
-                }
-                2 -> Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Title("Расписание")
-                    Schedule()
-                }
-                else -> Body {
+internal fun Welcome(bt:Boolean, mic:Boolean, notifications:Boolean, finish:(Boolean)->Unit) {
+    val motion = LocalMotion.current
+    var permissions by rememberSaveable { mutableStateOf(false) }
+    BackHandler(permissions) { permissions=false }
+    Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+        AnimatedContent(permissions, Modifier.weight(1f),transitionSpec={ horizontal(if(targetState) 1 else -1, motion) },label="intro") { second ->
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.Center,
+                horizontalAlignment=Alignment.CenterHorizontally) {
+                if (!second) {
+                    GlyphField(Modifier.fillMaxWidth().height(170.dp))
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.signal),null,Modifier.size(54.dp),tint=Accent)
+                        Text(" Relay",fontSize=50.sp,lineHeight=60.sp,letterSpacing=(-2).sp,fontWeight=FontWeight.Black)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text("Голос в наушниках, чтение по строкам и личная библиотека.",textAlign=TextAlign.Center,color=Faint)
+                } else {
                     Title("Разрешения")
-                    Detail("Bluetooth нужен для выбора наушников. Микрофон используется для связи, диктофона и ответа голосом.")
-                    Detail("Уведомления позволяют управлять сессией в шторке. Для дневника разрешения не требуются.")
+                    for ((name, hint, ready) in listOf(Triple("Bluetooth","Выбор наушников",bt),
+                        Triple("Микрофон","Передача голоса и диктофон",mic),Triple("Уведомления","Управление из шторки",notifications))) {
+                        Spacer(Modifier.height(18.dp))
+                        Glass(Modifier.fillMaxWidth()) { Column {
+                            Text(name,fontWeight=FontWeight.Bold)
+                            Detail(hint)
+                            Text(if(ready) "Разрешено" else "Нет доступа",color=if(ready) Accent else Faint,fontSize=13.sp)
+                        } }
+                    }
                 }
             }
         }
-        Primary(listOf("Начать","Сохранить и продолжить","Продолжить","Настроить разрешения")[step]) {
-            if (step==1) prefs.edit().putInt("class",grade).putInt("quarter",quarter).apply()
-            if (step==3) finish(true) else step++
+        Primary(if(!permissions) "Продолжить" else if(bt && mic && notifications) "Открыть Relay" else "Настроить разрешения") {
+            if(permissions) finish(true) else permissions=true
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            if (step>0) TextButton({ step-- }) { Text("Назад") }
-            TextButton({ if (step==0 || step==3) finish(false) else step++ }) {
-                Text(if (step==0) "Пропустить настройку" else "Пропустить")
-            }
-        }
+        TextButton({finish(false)}) { Text("Пропустить") }
     }
 }

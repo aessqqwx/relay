@@ -72,5 +72,5 @@ internal fun ProtectionScreen() = Body {
     Detail(if (limited) "Работа в фоне ограничена" else "✓ Системного запрета на работу в фоне нет", if(limited) Coral else Accent)
     Secondary("Оптимизация батареи") { open(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
     Secondary("Сведения о Relay") { open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,true) }
-    Detail("Если XOS закрывает сеанс, проверь автозапуск Relay в настройках приложений и закрепи Relay в недавних. Эти два параметра проверяются вручную.")
+    Detail("Если Android завершает сеанс, проверь автозапуск Relay в настройках приложений и закрепи Relay в недавних. Эти два параметра проверяются вручную.")
 }

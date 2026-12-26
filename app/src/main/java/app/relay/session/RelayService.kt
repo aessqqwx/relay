@@ -314,7 +314,8 @@ class RelayService : Service() {
             return
         }
         lateinit var transport: LiveTransport
-        transport = LiveTransport(audio, target, controller.current.mode, running = {
+        transport = LiveTransport(audio, target, controller.current.mode,
+            preferences = getSharedPreferences("public",0), running = {
             main.post {
                 if (owner === this && controller.generation == token) {
                     controller.running(token, SystemClock.elapsedRealtime())
@@ -353,7 +354,7 @@ class RelayService : Service() {
         // Silence immediately, before binder calls for haptics, focus or the notification.
         worker?.stop()
         Haptics.lost(this)
-        if (controller.current.phase != Phase.Running || controller.current.muted || controller.reconnectAddress == null) {
+        if (controller.current.phase != Phase.Running || controller.current.muted || controller.reconnectAddress == null || !getSharedPreferences("public",0).getBoolean("recover",true)) {
             shutdown(R.string.lost)
             return
         }

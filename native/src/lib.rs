@@ -134,6 +134,17 @@ pub extern "system" fn Java_app_relay_audio_NativeEngine_prepareReset(_: JNIEnv,
 }
 
 #[no_mangle]
+pub extern "system" fn Java_app_relay_audio_NativeEngine_tune(
+    _: JNIEnv,
+    _: JObject,
+    handle: i64,
+    threshold: i32,
+    reduction: i32,
+) -> i32 {
+    with_engine(handle, |engine| engine.tune(threshold, reduction))
+}
+
+#[no_mangle]
 pub extern "system" fn Java_app_relay_audio_NativeEngine_reset(
     _: JNIEnv,
     _: JObject,

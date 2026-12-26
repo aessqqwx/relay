@@ -1,4 +1,5 @@
 package app.relay.ui
+import androidx.compose.animation.core.tween
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -78,7 +79,7 @@ fun Body(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun Title(label: String) {
-    Text(label.uppercase(), fontSize = 29.sp, lineHeight = 31.sp, letterSpacing = (-1.1).sp, fontWeight = FontWeight.Black)
+    Text(label.uppercase(), fontSize = if(label.length>17) 23.sp else 28.sp, lineHeight = 31.sp, letterSpacing = (-1.1).sp, fontWeight = FontWeight.Black)
 }
 
 @Composable
@@ -88,11 +89,12 @@ fun Detail(text: String, color: Color = Faint) {
 
 @Composable
 fun Primary(label: String, enabled: Boolean = true, stop: Boolean = false, click: () -> Unit) {
+    val color by androidx.compose.animation.animateColorAsState(if(stop) Coral else Accent,tween(if(LocalMotion.current) MOVE else 0),label="action")
     Button(onClick = click, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
         shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(
             disabledContentColor = Color(0xffbebbb6), disabledContainerColor = Plate,
-            containerColor = if (stop) Coral else Accent, contentColor = Ink)) {
-        if (stop) Spacer(Modifier.padding(end = 10.dp).size(12.dp).background(Ink, RoundedCornerShape(3.dp)))
+            containerColor = color, contentColor = Ink)) {
+        androidx.compose.animation.AnimatedVisibility(stop,enter=androidx.compose.animation.fadeIn(tween(if(LocalMotion.current) MOVE else 0)),exit=androidx.compose.animation.fadeOut(tween(if(LocalMotion.current) 120 else 0))) { Spacer(Modifier.padding(end = 10.dp).size(12.dp).background(Ink, RoundedCornerShape(3.dp))) }
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -167,5 +169,18 @@ internal fun PhoenixGlow() {
         val bottom = Offset(size.width * .1f, size.height * 1.08f)
         drawRect(Brush.radialGradient(listOf(accent.copy(.26f), Color(0x28DE3319), Color.Transparent), top, size.width * 1.13f))
         drawRect(Brush.radialGradient(listOf(Color(0x66F73712), Color.Transparent), bottom, size.width * .9f))
+    }
+}
+
+@Composable
+internal fun Options(values: List<String>, index: Int, select: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        values.forEachIndexed { i, name ->
+            TextButton({ select(i) }, Modifier.weight(1f), contentPadding = PaddingValues(2.dp),
+                colors = ButtonDefaults.textButtonColors(containerColor = if (index == i) Accent else Plate,
+                    contentColor = if (index == i) Ink else Paper)) {
+                Text(name, fontSize = 12.sp)
+            }
+        }
     }
 }

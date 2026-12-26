@@ -22,7 +22,26 @@ import kotlinx.coroutines.selects.select
 enum class Stage { Edit, Import, Split, Play, OpeningMic, Repeat, Speaking, Manual, Complete }
 
 class Practice(private val app: Application) : AndroidViewModel(app) {
-    var text by mutableStateOf("")
+    private val settings = app.getSharedPreferences("public",0)
+    var text by mutableStateOf(settings.getString("draftText","").orEmpty())
+    fun saveDraft() {
+        if (settings.getBoolean("draft",false)) settings.edit().putString("draftText", if(parts.isEmpty()) text else "").apply()
+    }
+    val recordingBytes get() = saved.filter { it.uri==null }.sumOf { it.pcm?.size ?: 0 } * 2 +
+        if(inMemoryRecording) (samples?.size ?: 0)*2 else 0
+    fun clearRecordings() {
+        if(busy || libraryWorking) return
+        val before = saved.take(slot).count { it.pcm!=null && it.uri==null }
+        saved.removeAll { it.pcm!=null && it.uri==null }
+        slot=(slot-before).coerceAtLeast(0)
+        if(inMemoryRecording) remove()
+    }
+    fun clearDocuments() {
+        if(busy || libraryWorking) return
+        saved.clear()
+        reset()
+        catalog=null
+    }
     var parts by mutableStateOf(emptyList<Fragment>())
         private set
     var stage by mutableStateOf(Stage.Edit)
@@ -94,7 +113,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         operation = viewModelScope.launch {
             try {
                 val audio = withContext(Dispatchers.IO) {
-                    capture(app.getSystemService(AudioManager::class.java), { recorded }) { seconds = it }
+                    capture(app.getSystemService(AudioManager::class.java), { recorded }, settings.getInt("minutes",5)) { seconds = it }
                 }
                 val overview = withContext(Dispatchers.Default) { recordingPeaks(audio,2400) }
                 samples = audio
@@ -114,6 +133,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
     fun leaveScreen() {
+        saveDraft()
         if (recording) finishCapture() else if (!preparing && !background) stop()
     }
 
@@ -193,6 +213,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun reloadLibrary() { catalog=null; loadCatalog() }
     internal fun loadCatalog() {
         if (catalog == null) updateLibrary {}
     }
@@ -582,6 +603,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 output = null
                 busy = false
                 RelayService.controller.releasePractice()
+                if (whole && stage==Stage.Complete && inMemoryRecording && settings.getBoolean("eraseOnPlay",false)) remove()
             }
         }
     }

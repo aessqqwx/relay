@@ -49,17 +49,13 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
     val context = LocalContext.current
     // Keep edits local to this dialog. Never overwrite the practice text or persist a print draft.
     var draft by remember { mutableStateOf(currentText()) }
-    var setup by remember { mutableStateOf(false) }
-    fun open(action: String, fallback: String) {
-        for (page in listOf(action, fallback)) {
-            if (runCatching { context.startActivity(Intent(page)) }.isSuccess) return
-        }
-        Toast.makeText(context, R.string.open_error, Toast.LENGTH_SHORT).show()
-    }
     fun preview() {
         val job = runCatching {
             context.getSystemService(PrintManager::class.java)?.print(
-                "Relay", TextDocument(context.applicationContext, draft), null
+                "Relay", TextDocument(context.applicationContext, draft),
+                if (context.getSharedPreferences("public",0).getBoolean("mono",false))
+                    android.print.PrintAttributes.Builder().setColorMode(android.print.PrintAttributes.COLOR_MODE_MONOCHROME).build()
+                else null
             )
         }.getOrNull()
         if (job == null) {
@@ -83,24 +79,11 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
                 )
                 if (draft.length > MAX_TEXT) Detail("Сократи текст до 50 000 знаков", Coral)
                 Detail("В окне Android выбери принтер и страницы, затем подтверди печать.")
-                Secondary(if (setup) "Скрыть настройку Pantum" else "Подключить Pantum P2500W") {
-                    setup = !setup
-                }
-                if (setup) {
-                    Detail(stringResource(R.string.printer_wifi))
-                    Secondary(stringResource(R.string.network_panel)) {
-                        open(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
-                    }
-                    Detail(stringResource(R.string.printer_service))
-                    Secondary(stringResource(R.string.print_settings)) {
-                        open(Settings.ACTION_PRINT_SETTINGS, Settings.ACTION_SETTINGS)
-                    }
-                }
             }
         },
         confirmButton = {
             Button(onClick = ::preview, enabled = draft.length <= MAX_TEXT && draft.isNotBlank()) {
-                Text("Предпросмотр")
+                Text("Выбрать принтер")
             }
         },
         dismissButton = { TextButton(onClick = close) { Text("Закрыть") } },

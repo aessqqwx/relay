@@ -43,6 +43,7 @@ internal class LiveTransport(
     private val manager: AudioManager,
     output: Output,
     initialMode: Int,
+    preferences: android.content.SharedPreferences,
     private val running: () -> Unit,
     private val meter: (Meter) -> Unit,
     private val finished: (Int) -> Unit,
@@ -56,7 +57,10 @@ internal class LiveTransport(
             field = value
         }
     @Volatile private var stopped = false
-    private val headphones = Headphones(manager, output, RATE)
+    private val headphones = Headphones(manager, output, RATE, 2 shl preferences.getInt("buffer",1).coerceIn(0,2))
+    private val thresholds=IntArray(4) { preferences.getInt("threshold$it",-18) }
+    private val reduction=preferences.getInt("reduction",0)
+    private val gains = FloatArray(4) { preferences.getInt("gain$it",100).coerceIn(25,100)/100f }
     private val mic = PhoneMic(manager, headphones::silence)
 
     fun stop() {
@@ -72,7 +76,7 @@ internal class LiveTransport(
             val mode = requestedMode
             require(isLiveMode(mode))
             handle = NativeEngine.create(mode)
-            if (handle == 0L) throw AudioFault(R.string.engine_error)
+            if (handle == 0L || NativeEngine.tune(handle,thresholds[mode],reduction)!=0) throw AudioFault(R.string.engine_error)
             if (stopped) return
             val routeStart = SystemClock.elapsedRealtime()
             headphones.open()
@@ -80,7 +84,7 @@ internal class LiveTransport(
             mic.open()
             waitForRoute({ !stopped }, headphones, mic)
             if (stopped) return
-            headphones.unmute()
+            headphones.unmute(gains[mode])
             pump(handle, mode, SystemClock.elapsedRealtime() - routeStart)
         } catch (_: CancellationException) {
             // Stop during route verification.
@@ -147,9 +151,11 @@ internal class LiveTransport(
                             val value = output.getShort(i * 2).toInt() * (FRAME - i) / FRAME
                             output.putShort(i * 2, value.toShort())
                         }
-                        if (NativeEngine.reset(handle, next) != 0) throw AudioFault(R.string.engine_error)
+                        if (NativeEngine.reset(handle, next) != 0 || NativeEngine.tune(handle,thresholds[next],reduction)!=0) throw AudioFault(R.string.engine_error)
                         times.reset()
                         mode = next
+                        if (!headphones.verified() || stopped) throw AudioFault(R.string.lost)
+                        headphones.unmute(gains[next])
                     }
                     pendingSince = now
                 }

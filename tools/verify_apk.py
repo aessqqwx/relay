@@ -18,7 +18,7 @@ with ZipFile(apk) as source, tempfile.TemporaryDirectory() as work:
     assert 'lib/arm64-v8a/librelay_engine.so' in libraries
     assert 'lib/arm64-v8a/librelay_speech.so' not in libraries
     assert 'assets/ggml-base-q5_1.bin' not in source.namelist()
-    assert 'assets/lessons.txt' in source.namelist()
+    assert 'assets/lessons.txt' not in source.namelist()
     for name in libraries:
         assert name.startswith('lib/arm64-v8a/')
         path = source.extract(name, work)

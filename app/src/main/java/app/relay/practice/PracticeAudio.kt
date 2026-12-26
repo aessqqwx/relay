@@ -42,7 +42,10 @@ class Narrator(private val context: Context) : AutoCloseable {
             throw AudioFault(R.string.tts_error)
         }
         val language = if (text.any { it in 'А'..'я' || it == 'ё' || it == 'Ё' }) "ru" else "en"
-        val voice = speaker.voices.orEmpty().firstOrNull {
+        val prefs = context.getSharedPreferences("public",0)
+        val preferred = if(prefs.getBoolean("systemVoice",true)) speaker.defaultVoice else null
+        speaker.setSpeechRate(prefs.getInt("speed",100).coerceIn(60,160)/100f)
+        val voice = (listOfNotNull(preferred) + speaker.voices.orEmpty()).firstOrNull {
             it.locale.language == language && !it.isNetworkConnectionRequired &&
                 TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty()
         } ?: throw AudioFault(R.string.tts_error)

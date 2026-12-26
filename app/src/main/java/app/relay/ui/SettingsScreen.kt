@@ -48,94 +48,9 @@ data class Appearance @JvmOverloads constructor(
     val blur: Boolean = true,
     val fast: Boolean = true,
     val scale: Float = 1f,
+    val lite: Boolean = false,
+    val technical: Boolean = false,
 )
-
-@Composable
-fun SettingsScreen(
-    appearance: Appearance,
-    onAppearance: (Appearance) -> Unit,
-    onPermissions: () -> Unit,
-    onPrivacy: () -> Unit,
-    onSource: () -> Unit,
-    setup: () -> Unit,
-    school: () -> Unit,
-    controls: () -> Unit,
-) = Body {
-    Title(label(R.string.prefs_title))
-    var search by rememberSaveable { mutableStateOf("") }
-    var expanded by rememberSaveable { mutableStateOf("") }
-    OutlinedTextField(search,{ search=it },Modifier.fillMaxWidth(),singleLine=true,
-        leadingIcon={ Icon(Icons.Default.Search,null) },placeholder={ Text("Поиск в настройках") },
-        shape=RoundedCornerShape(24.dp))
-    val entries = listOf(
-        Triple("Начальная настройка","Повторить приветствие и выбор класса",Icons.Default.Person),
-        Triple("Внешний вид","Цвет, размер текста, снег и размытие",Icons.Default.Edit),
-        Triple("Производительность","Анимации и частота экрана до 120 Гц",Icons.Default.Settings),
-        Triple("Разрешения","Bluetooth, микрофон, уведомления",Icons.Default.Lock),
-        Triple("Конфиденциальность","Файлы и данные на устройстве",Icons.Default.Info),
-        Triple("Исходный код","GitHub · Relay ${BuildConfig.VERSION_NAME}",Icons.Default.Share),
-        Triple("Учёба","Оценки, расписание и справочник",Icons.Default.DateRange),
-        Triple("Управление","Мини-пульт, вибрация, кнопки, батарея и XOS",Icons.Default.PlayArrow)
-    )
-    val matches=listOf(7,1,2,6,0,3,4,5).filter { (entries[it].first+" "+entries[it].second).contains(search.trim(),true) }
-    if (matches.isEmpty()) Detail("Такой настройки нет")
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        for (i in matches) {
-            val (title,subtitle,icon)=entries[i]
-            val opened = expanded == title
-            val top = if (i == matches.first() || i == 3 || i == 6) 26.dp else 6.dp
-            val bottom = if (i == matches.last() || i == 2 || i == 0) 26.dp else 6.dp
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top,top,bottom,bottom)).background(Plate)) {
-                Row(Modifier.fillMaxWidth().clickable {
-                    when(i) {
-                        0 -> setup()
-                        3 -> onPermissions()
-                        4 -> onPrivacy()
-                        5 -> onSource()
-                        6 -> school()
-                        7 -> controls()
-                        else -> expanded = if (opened) "" else title
-                    }
-                }.padding(16.dp),verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(36.dp).background(Accent.copy(alpha = if (opened) .22f else .09f), CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Icon(icon, null, Modifier.size(20.dp), tint = Accent)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(title,fontWeight=FontWeight.Bold)
-                        Text(subtitle,color=Faint,fontSize=13.sp,lineHeight=18.sp)
-                    }
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.rotate(if(opened)90f else 0f),tint=Faint)
-                }
-                AnimatedVisibility(opened,enter=if(appearance.motion) expandVertically()+fadeIn() else EnterTransition.None,
-                    exit=if(appearance.motion) shrinkVertically()+fadeOut() else ExitTransition.None) {
-                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        if(i==1) {
-                            Palette(appearance,onAppearance, preview = true)
-                            Detail("Размер текста · ${(appearance.scale * 100).toInt()} %")
-                            Slider(appearance.scale,{ onAppearance(appearance.copy(scale=it)) },valueRange=.9f..1.2f,steps=5)
-                            Setting("Снег","Анимация на фоне",appearance.snow) {
-                                onAppearance(appearance.copy(snow=it,motion=it || appearance.motion))
-                            }
-                            Setting("Градиент и размытие","Мягкое свечение панелей",appearance.blur) {
-                                onAppearance(appearance.copy(blur=it))
-                            }
-                        } else if (i==2) {
-                            Setting("До 120 Гц","Если поддерживает экран",appearance.fast) {
-                                onAppearance(appearance.copy(fast=it))
-                            }
-                            Setting("Анимации","Переходы и движение снега",appearance.motion) {
-                                onAppearance(appearance.copy(motion=it))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Secondary("Сбросить оформление") { onAppearance(Appearance()) }
-}
 
 @Composable
 private fun InfoRow(@StringRes title: Int, @StringRes hint: Int, granted: Boolean? = null) {
@@ -177,6 +92,15 @@ fun PermissionsScreen(
     InfoRow(R.string.mic, R.string.mic_info, microphone)
     HorizontalDivider(color = Line)
     InfoRow(R.string.notif, R.string.notif_info, notifications)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var granted by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        granted=android.provider.Settings.canDrawOverlays(context)
+        onPauseOrDispose {}
+    }
+    Secondary(if(granted) "Поверх окон · разрешено" else "Разрешить поверх окон") {
+        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+context.packageName))) }.onFailure { onAppSettings() }
+    }
     if (BuildConfig.PRACTICE) Detail(label(R.string.practice_access))
     Secondary(label(R.string.prefs_android), click = onAppSettings)
 }

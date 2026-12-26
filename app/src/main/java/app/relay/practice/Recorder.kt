@@ -9,9 +9,9 @@ import kotlinx.coroutines.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-internal suspend fun capture(manager: AudioManager, finished: () -> Boolean, elapsed: (Int) -> Unit): ShortArray {
+internal suspend fun capture(manager: AudioManager, finished: () -> Boolean, minutes:Int, elapsed: (Int) -> Unit): ShortArray {
     val job = currentCoroutineContext()
-    val data = ShortArray(PRACTICE_RATE * 300)
+    val data = ShortArray(PRACTICE_RATE * 60 * minutes.coerceIn(1,5))
     var size = 0
     PhoneMic(manager).use { mic ->
         mic.open()

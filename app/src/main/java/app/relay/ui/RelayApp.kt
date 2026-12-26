@@ -4,7 +4,10 @@ import android.Manifest
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -42,7 +45,16 @@ import app.relay.session.*
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-enum class Page { School, Welcome, Access, Devices, Home, Practice, Library, Settings, Protection, Latency, Permissions, Privacy, Back }
+enum class Page { Welcome, Access, Devices, Home, Practice, Library, Utilities, Settings, Transmission, Profiles, Behavior,
+    Voice, Protection, Appearance, Performance, Storage, Data, Permissions, Privacy, Advanced, Latency, Back }
+internal val tabs = if (BuildConfig.PRACTICE) listOf(Page.Home,Page.Practice,Page.Library,Page.Utilities) else listOf(Page.Home,Page.Utilities)
+internal const val MOVE = 260
+internal fun AnimatedContentTransitionScope<*>.horizontal(direction:Int, motion:Boolean): ContentTransform {
+    if (!motion) return EnterTransition.None togetherWith ExitTransition.None
+    return (slideInHorizontally(tween(MOVE)) { direction*it/10 } + fadeIn(tween(160,85)))
+        .togetherWith(slideOutHorizontally(tween(170)) { -direction*it/10 } + fadeOut(tween(95)))
+        .using(SizeTransform(clip=true) { _,_ -> tween(MOVE) })
+}
 enum class PermissionStep(val permission: String?, val title: Int, val hint: Int) {
     Bluetooth(Manifest.permission.BLUETOOTH_CONNECT, R.string.nearby, R.string.nearby_info),
     Microphone(Manifest.permission.RECORD_AUDIO, R.string.mic, R.string.mic_info),
@@ -64,67 +76,82 @@ fun RelayApp(
     chat: () -> Unit, practice: Practice, auto: (Boolean) -> Unit, file: (Boolean) -> Unit,
 ) {
     var settingsOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.Home) }
+    val motion = appearance.motion && !appearance.lite
+    var voiceOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.Settings) }
+    var latencyOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.Utilities) }
     val back = {
         when (page) {
             Page.Settings -> navigate(if (session.active) Page.Home else settingsOrigin)
-            Page.Library, Page.Practice, Page.Latency -> navigate(Page.Home)
-            Page.School, Page.Protection -> navigate(Page.Settings)
-            Page.Privacy, Page.Permissions -> navigate(Page.Settings)
-            else -> navigate(Page.Back)
+            Page.Library, Page.Practice, Page.Utilities -> navigate(Page.Home)
+            Page.Latency -> navigate(latencyOrigin)
+            Page.Voice -> navigate(voiceOrigin)
+            Page.Devices,Page.Access -> navigate(Page.Back)
+            else -> navigate(Page.Settings)
         }
     }
     BackHandler(enabled = page != Page.Home && page != Page.Welcome, onBack = back)
     val base = LocalDensity.current
     val scaled = remember(base, appearance.scale) { Density(base.density, base.fontScale * appearance.scale) }
-    CompositionLocalProvider(LocalGlassEnabled provides appearance.blur, LocalMotion provides appearance.motion,
+    CompositionLocalProvider(LocalGlassEnabled provides (appearance.blur && !appearance.lite), LocalMotion provides motion,
         LocalDensity provides scaled) {
         MaterialTheme(typography = relayType, colorScheme = relayColors(appearance.accent.color)) {
             Surface(color = Ink, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
-                Reveal(appearance.motion, appearance.blur) {
-                    if (appearance.blur) PhoenixGlow()
+                Reveal(motion, appearance.blur && !appearance.lite) {
+                    if (appearance.blur && !appearance.lite && (page in tabs || page==Page.Welcome)) PhoenixGlow()
                     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                        if (appearance.snow && appearance.motion) Snow(Modifier.fillMaxSize())
+                        if (appearance.snow && motion && (page in tabs || page==Page.Welcome)) Snow(Modifier.fillMaxSize())
                         Column(Modifier.widthIn(max = 540.dp).fillMaxSize()) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 54.dp),
+                            if(page != Page.Welcome) Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 54.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (page in listOf(Page.Access, Page.Devices, Page.Permissions, Page.Privacy, Page.Settings, Page.School, Page.Latency, Page.Protection)) BackButton(back)
+                                if (page !in tabs) BackButton(back)
                                 else Icon(painterResource(R.drawable.signal), null, Modifier.padding(6.dp).size(27.dp), tint = Accent)
                                 Text("Relay", fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp, fontSize = 23.sp)
                                 Spacer(Modifier.weight(1f))
-                                if (page in listOf(Page.Home,Page.Practice,Page.Library))
+                                if (page in tabs)
                                     IconButton({ settingsOrigin = page; navigate(Page.Settings) }) {
                                         Icon(Icons.Default.Settings, label(R.string.prefs_title), tint = Paper)
                                     }
                             }
                             AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
-                                if (appearance.motion) {
-                                    val settings = targetState == Page.Settings || initialState == Page.Settings
-                                    val sign = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    val enter = if (settings) slideInVertically(tween(240)) { -it/6 } else slideInHorizontally(tween(225)) { sign*it/6 }
-                                    val exit = if (settings) slideOutVertically(tween(160)) { -it/8 } else slideOutHorizontally(tween(160)) { -sign*it/8 }
-                                    (enter + fadeIn(tween(190))).togetherWith(exit + fadeOut(tween(150)))
-                                }
-                                else EnterTransition.None togetherWith ExitTransition.None
+                                horizontal(if (targetState.ordinal >= initialState.ordinal) 1 else -1,motion)
                             }, label = "page") { visible ->
+                                val opaque = visible !in tabs && visible != Page.Welcome
+                                Box(Modifier.fillMaxSize().background(if(opaque) Ink else androidx.compose.ui.graphics.Color.Transparent)) {
                                 when (visible) {
-                                    Page.Welcome -> Welcome(appearance,onAppearance) { allow ->
+                                    Page.Welcome -> Welcome(bluetoothAllowed,micAllowed,noticesAllowed) { allow ->
                                         navigate(if (allow && step != null) Page.Access else Page.Home)
                                     }
                                     Page.Library -> LibraryScreen(practice, selected, { navigate(Page.Practice) }, { navigate(Page.Devices) })
                                     Page.Protection -> ProtectionScreen()
                                     Page.Latency -> LatencyScreen(selected, micAllowed, systemSettings)
-                                    Page.School -> SchoolScreen()
-                                    Page.Settings -> SettingsScreen(
-                                        appearance, onAppearance, { navigate(Page.Permissions) }, { navigate(Page.Privacy) }, source, { navigate(Page.Welcome) },
-                                        { navigate(Page.School) }, { navigate(Page.Protection) },
-                                    )
+                                    Page.Utilities -> Body {
+                                        Title("Утилиты")
+                                        Detail("Диагностика")
+                                        if (session.active && !test) Detail("Для проверки останови передачу.")
+                                        Secondary(if(test && session.active) "Завершить проверку" else label(R.string.check),
+                                            !practice.busy && (!session.active || test)) {
+                                            if (session.active) toggle(true)
+                                            else if (step != null) navigate(Page.Access)
+                                            else if (selected == null) navigate(Page.Devices)
+                                            else { navigate(Page.Home); toggle(true) }
+                                        }
+                                        Secondary("Задержка",!session.active && !practice.busy) { latencyOrigin=Page.Utilities; navigate(Page.Latency) }
+                                        Detail("Быстрые действия")
+                                        QuickActions(chat) { practice.parts.joinToString("\n") { it.text }.ifBlank { practice.text } }
+                                    }
+                                    Page.Settings -> SettingsScreen(source) { voiceOrigin=Page.Settings; navigate(it) }
+                                    Page.Transmission,Page.Profiles,Page.Behavior,Page.Appearance,Page.Performance,
+                                    Page.Advanced,Page.Voice,Page.Storage,Page.Data ->
+                                        Preferences(visible,appearance,onAppearance,practice,auto,selected,mode,setMode,session) {
+                                            latencyOrigin=Page.Advanced; navigate(it)
+                                        }
                                     Page.Permissions -> PermissionsScreen(bluetoothAllowed, micAllowed, noticesAllowed, systemSettings)
                                     Page.Privacy -> PrivacyScreen(systemSettings)
                                     Page.Access -> step?.let {
                                         PermissionPage(it, denied, practiceAccess, request, settings, back)
                                     }
                                     Page.Devices -> DeviceList(devices, selected, selectedAddress, pick, bluetooth)
-                                    Page.Practice -> PracticeScreen(practice, selected, { navigate(Page.Devices) }, auto, file)
+                                    Page.Practice -> PracticeScreen(practice, selected, { navigate(Page.Devices) }, { voiceOrigin=Page.Practice; navigate(Page.Voice) }, file)
                                     Page.Home -> Body {
                                         val active = session.active
                                         val phase = session.phase
@@ -142,33 +169,34 @@ fun RelayApp(
                                                 else -> R.string.need_headset
                                             }
                                         }
-                                        Glass(Modifier.fillMaxWidth()) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Title(label(title))
-                                                if (headset != null && phase != Phase.Reconnecting) {
+                                        val running = phase == Phase.Running
+                                        Glass(Modifier.fillMaxWidth().animateContentSize(tween(if(motion) MOVE else 0))) {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                AnimatedContent(title, Modifier.heightIn(min=66.dp),
+                                                    transitionSpec={ horizontal(1,motion) },label="status") { Title(label(it)) }
+                                                if (appearance.technical && headset != null) {
                                                     val dsp = session.meter?.p95Micros ?: 0L
-                                                    val stats = if (phase == Phase.Running && !session.muted && dsp > 0) "  ·  DSP p95 $dsp мкс" else ""
-                                                    Text(profile(headset) + "  ·  48 кГц PCM" + stats, color = Faint,
-                                                        fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                                                    Text(profile(headset)+" · 48 кГц PCM · выход "+headset.id+
+                                                        if(dsp>0) " · DSP p95 $dsp мкс" else "",color=Faint,fontSize=12.sp)
                                                 }
-                                                SignalMic(phase == Phase.Running && !session.muted, session.meter?.peak ?: 0)
+                                                SignalMic(running && !session.muted, session.meter?.peak ?: 0)
+                                                androidx.compose.animation.AnimatedVisibility(running,
+                                                    enter=fadeIn(tween(if(motion) MOVE else 0)),exit=fadeOut(tween(if(motion) 110 else 0))) {
+                                                    Row(verticalAlignment=Alignment.CenterVertically) {
+                                                        if(session.startedAt>0) Duration(session.startedAt)
+                                                        Spacer(Modifier.width(10.dp))
+                                                        Secondary(if(session.muted) "Продолжить" else "Пауза") { RelayService.mute(!session.muted) }
+                                                    }
+                                                }
                                             }
                                         }
-                                        if (phase == Phase.Running) {
-                                            if (!session.muted) Detail(label(R.string.live_info, headset?.name.orEmpty()), Accent)
-                                            Secondary(if (session.muted) "Включить микрофон" else "Выключить микрофон") {
-                                                RelayService.mute(!session.muted)
-                                            }
-                                            Duration(session.startedAt)
-                                        } else if (phase == Phase.Reconnecting) {
-                                            Detail(label(R.string.wait_info, headset?.name.orEmpty()))
-                                        } else if (!active && step != null) {
-                                            Detail(label(R.string.denied_live))
-                                        }
+                                        if (phase == Phase.Reconnecting) Detail(label(R.string.wait_info,headset?.name.orEmpty()))
                                         if (session.error != 0) Detail(label(session.error), Coral)
-                                        if (!active) {
+                                        if (active) {
+                                            Surface(color=Plate,shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()) { Text("Телефон → "+headset?.name.orEmpty(),Modifier.padding(horizontal=18.dp,vertical=24.dp),maxLines=1,overflow=TextOverflow.Ellipsis) }
+                                        } else {
                                             Entry(headset?.name ?: label(R.string.choose),
-                                                headset?.let { label(R.string.audio_route, profile(it), it.id) }
+                                                headset?.let { if(appearance.technical) label(R.string.audio_route, profile(it), it.id) else "Выбрано для передачи" }
                                                     ?: when {
                                                         !bluetoothAllowed -> "Дай доступ к Bluetooth"
                                                         !devices.enabled -> "Сначала включи Bluetooth"
@@ -185,10 +213,6 @@ fun RelayApp(
                                         }
                                         if (!active && bluetoothAllowed && !devices.enabled) Primary(label(R.string.bt_settings),click=bluetooth)
                                         else Primary(label(action), phase != Phase.Stopping && (active || !practice.busy), active) { toggle(false) }
-                                        if (!active && ready) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Box(Modifier.weight(1f)) { Secondary(label(R.string.check), !practice.busy) { toggle(true) } }
-                                            Box(Modifier.weight(1f)) { Secondary("Задержка", !practice.busy) { navigate(Page.Latency) } }
-                                        }
                                         if (phase == Phase.Reconnecting) Secondary(label(R.string.bt_settings), click = bluetooth)
                                         if (test && active) session.meter?.let {
                                             Detail(label(R.string.stats, it.routeMillis, it.dropped, it.underruns))
@@ -197,17 +221,18 @@ fun RelayApp(
                                         HorizontalDivider(color = Line)
                                         val profiles = listOf(0, 1, 3)
                                         Options(listOf("Обычный", "Шумно", "Шёпот"), profiles.indexOf(mode)) { setMode(profiles[it]) }
+                                        if (mode == 0) Detail("Естественный голос с ограничением пиков")
                                         if (mode == 1) Detail("Шумоподавление · держи телефон близко к лицу")
                                         if (mode == 3) Detail("Усиление тихой речи · начни с малой громкости")
                                         if (maxVolume > minVolume) Volume(volume, minVolume, maxVolume,
                                             selected != null && phase != Phase.Reconnecting, setVolume)
-                                        QuickActions(chat) { practice.parts.joinToString("\n") { it.text }.ifBlank { practice.text } }
                                         if (practice.preparing) WorkProgress(practice)
                                     }
                                     Page.Back -> Unit
                                 }
+                                }
                             }
-                            if (page in listOf(Page.Home, Page.Practice, Page.Library)) {
+                            if (page in tabs) {
                                 if (page != Page.Practice && practice.background) {
                                     Surface(onClick = { navigate(Page.Practice) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                         shape = RoundedCornerShape(24.dp), color = Plate) {
@@ -218,7 +243,7 @@ fun RelayApp(
                                         }
                                     }
                                 }
-                                if (BuildConfig.PRACTICE) RelayNav(appearance.motion, page, !session.active, navigate)
+                                RelayNav(motion, page, !session.active, navigate)
                             }
                         }
                     }
@@ -230,29 +255,27 @@ fun RelayApp(
 
 @Composable
 private fun RelayNav(motion: Boolean, page: Page, practiceReady: Boolean, navigate: (Page) -> Unit) {
-    Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            val tabs = listOf(Triple(Page.Home, R.string.live, null),
-                Triple(Page.Practice, R.string.practice, Icons.Default.PlayArrow),
-                Triple(Page.Library, R.string.library, Icons.AutoMirrored.Filled.List))
-            for ((target, title, icon) in tabs) {
-                if (target == Page.Practice && !BuildConfig.PRACTICE) continue
-                val selected = page == target || page == Page.Welcome && target == Page.Home
-                val enabled = target == Page.Home || practiceReady
-                val shape = RoundedCornerShape(20.dp)
-                val color by animateColorAsState(if (selected) Ink else if (enabled) Paper else Faint,
-                    tween(if (motion) 180 else 0), label = "tab ink")
-                val fill by animateColorAsState(if (selected) Accent else androidx.compose.ui.graphics.Color.Transparent,
-                    tween(if (motion) 180 else 0), label = "tab fill")
-                Column(
-                    Modifier.weight(1f).clip(shape).background(fill)
-                        .selectable(selected, enabled = enabled, role = Role.Tab) { navigate(target) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    if (icon == null) Icon(painterResource(R.drawable.signal), null, Modifier.size(22.dp), tint = color)
-                    else Icon(icon, null, Modifier.size(22.dp), tint = color)
-                    Text(label(title), color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1, letterSpacing = (-0.3).sp)
+    val position by animateFloatAsState(tabs.indexOf(page).toFloat(),tween(if(motion) MOVE else 0),label="dock")
+    BoxWithConstraints(Modifier.padding(horizontal=16.dp,vertical=10.dp).fillMaxWidth()
+        .clip(RoundedCornerShape(32.dp)).background(Plate).padding(5.dp)) {
+        val width = maxWidth/tabs.size
+        val show = width.value >= 76 * LocalDensity.current.fontScale
+        Box(Modifier.offset { IntOffset((width.toPx()*position).roundToInt(),0) }.width(width)
+            .height(if(show) 60.dp else 50.dp).padding(horizontal=3.dp)
+            .background(Paper.copy(.11f),RoundedCornerShape(26.dp)))
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            for (target in tabs) {
+                val name = when(target) { Page.Home -> "Связь"; Page.Practice -> "По строкам"; Page.Library -> "Библиотека"; else -> "Утилиты" }
+                val enabled = target == Page.Home || target == Page.Utilities || practiceReady
+                val color by animateColorAsState(if(target==page) Accent else if(enabled) Paper else Faint.copy(.55f),
+                    tween(if(motion) MOVE else 0),label="icon")
+                Column(Modifier.weight(1f).height(if(show) 60.dp else 50.dp).clip(RoundedCornerShape(25.dp))
+                    .selectable(target==page, enabled=enabled,role=Role.Tab) { navigate(target) },
+                    horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                    val desc = if(show) null else name
+                    if(target==Page.Home) Icon(painterResource(R.drawable.signal),desc,tint=color)
+                    else Icon(when(target) { Page.Library -> Icons.AutoMirrored.Filled.List; Page.Practice -> Icons.Default.PlayArrow; else -> Icons.Default.Build },desc,tint=color)
+                    if(show) Text(name,color=color,fontSize=10.sp,lineHeight=16.sp,maxLines=1,fontWeight=FontWeight.SemiBold,letterSpacing=0.sp)
                 }
             }
         }
