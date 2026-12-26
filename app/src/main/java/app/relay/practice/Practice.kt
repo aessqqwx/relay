@@ -44,9 +44,64 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     val duration get() = (samples?.size ?: 0) / SAMPLES_PER_MS
     val preparing get() = stage == Stage.Import || stage == Stage.Recognize
 
+    var progress by mutableIntStateOf(0)
+        private set
+    private fun report(value: Int) { progress = value.coerceIn(1, 99) }
+    fun leaveScreen() { if (!preparing) stop() }
+
+    // Keep at most three decoded documents in RAM, never persist URI grants or PCM.
+    private data class Document(
+        val name: String, val lines: List<Fragment>, val pcm: ShortArray?,
+        val overview: FloatArray, val recognized: Boolean, val position: Int,
+    )
+    private val saved = mutableStateListOf<Document>()
+    var slot by mutableIntStateOf(0)
+        private set
+    var name by mutableStateOf("")
+        private set
+    val count get() = saved.size + if (parts.isEmpty()) 0 else 1
+
+    private fun park() {
+        if (parts.isEmpty()) return
+        saved.add(slot, Document(name, parts, samples, peaks, transcribed, index))
+    }
+
+    fun switchTo(target: Int) {
+        if (busy || target !in 0 until count || (target == slot && parts.isNotEmpty())) return
+        park()
+        val document = saved.removeAt(target)
+        slot = target
+        name = document.name
+        parts = document.lines
+        samples = document.pcm
+        peaks = document.overview
+        transcribed = document.recognized
+        index = document.position
+        stage = Stage.Edit
+        progress = 100
+        message = 0
+    }
+
+    fun add() {
+        if (busy || count >= 3) return
+        park()
+        reset()
+    }
+
+    fun remove() {
+        if (busy) return
+        val target = minOf(slot, saved.lastIndex)
+        reset()
+        if (target >= 0) switchTo(target)
+    }
+
     fun reset() {
         if (busy) return
         stage = Stage.Edit
+        slot = saved.size
+        text = ""
+        name = ""
+        progress = 0
         parts = emptyList()
         samples = null
         peaks = FloatArray(0)
@@ -57,9 +112,26 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     fun prepareText() {
         if (busy) return
-        reset()
-        parts = splitText(text)
-        if (parts.isEmpty()) message = R.string.empty_text
+        if (parts.isNotEmpty()) return
+        val source = text
+        busy = true
+        progress = 1
+        stage = Stage.Import
+        operation = viewModelScope.launch {
+            try {
+                val lines = withContext(Dispatchers.Default) { splitText(source) }
+                if (lines.isEmpty()) message = R.string.empty_text else {
+                    parts = lines
+                    name = lines.first().text.take(48)
+                    message = 0
+                    progress = 100
+                }
+            } finally {
+                progress = if (message == 0 && isActive) 100 else 0
+                stage = Stage.Edit
+                busy = false
+            }
+        }
     }
 
     fun replace(start: Int, count: Int, replacements: List<Fragment>) {
@@ -78,15 +150,25 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     fun import(uri: Uri, audio: Boolean) {
         if (busy) return
+        if (parts.isNotEmpty()) return
         reset()
+        progress = 1
         busy = true
         stage = Stage.Import
         operation = viewModelScope.launch {
             try {
+                name = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val column = android.provider.OpenableColumns.DISPLAY_NAME
+                        app.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        }
+                    }.getOrNull() ?: if (audio) "Аудио" else "Текст"
+                }
                 if (audio) {
-                    val decoded = withContext(Dispatchers.IO) { decodeAudio(app, uri) }
+                    val decoded = withContext(Dispatchers.IO) { decodeAudio(app, uri, ::report) }
                     val (fallback, overview) = withContext(Dispatchers.Default) {
-                        byPauses(decoded) to recordingPeaks(decoded)
+                        byPauses(decoded) { report(85 + it * 14 / 100) } to recordingPeaks(decoded)
                     }
                     samples = decoded
                     peaks = overview
@@ -95,6 +177,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     val loaded = runInterruptible(Dispatchers.IO) {
                         checkNotNull(app.contentResolver.openInputStream(uri)).use(::readExerciseText)
                     }
+                    report(65)
                     val split = withContext(Dispatchers.Default) { splitText(loaded) }
                     text = loaded
                     parts = split
@@ -105,6 +188,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
             } catch (error: Exception) {
                 message = (error as? AudioFault)?.messageId ?: R.string.import_error
             } finally {
+                progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
                 busy = false
             }
@@ -115,11 +199,12 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         val audio = samples ?: return
         if (busy) return
         busy = true
+        progress = 1
         stage = Stage.Recognize
         message = 0
         operation = viewModelScope.launch {
             try {
-                val model = withContext(Dispatchers.IO) { Whisper(app.assets) }
+                val model = withContext(Dispatchers.IO) { Whisper(app.assets, ::report) }
                 recognizer = model
                 val result = withContext(Dispatchers.Default) { model.transcribe(audio) }
                 if (result.isNotEmpty()) {
@@ -135,6 +220,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 message = R.string.asr_error
             } finally {
                 recognizer = null
+                progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
                 busy = false
             }
@@ -144,15 +230,17 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     fun usePauses() {
         val audio = samples ?: return
         if (busy) return
+        progress = 1
         stage = Stage.Import
         busy = true
         message = 0
         operation = viewModelScope.launch {
             try {
-                parts = withContext(Dispatchers.Default) { byPauses(audio) }
+                parts = withContext(Dispatchers.Default) { byPauses(audio, ::report) }
                 transcribed = false
                 index = 0
             } finally {
+                progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
                 busy = false
             }

@@ -55,7 +55,7 @@ private class MonoBuffer {
     }
 }
 
-suspend fun decodeAudio(context: Context, uri: Uri): ShortArray {
+suspend fun decodeAudio(context: Context, uri: Uri, progress: (Int) -> Unit = {}): ShortArray {
     val source = MediaExtractor()
     try {
         source.setDataSource(context, uri, null)
@@ -66,6 +66,16 @@ suspend fun decodeAudio(context: Context, uri: Uri): ShortArray {
         val format = source.getTrackFormat(index)
         val mime = requireNotNull(format.getString(MediaFormat.KEY_MIME))
         val mono = MonoBuffer()
+        val duration = format.getLong(MediaFormat.KEY_DURATION, 0)
+        var last = 0
+        fun report() {
+            if (duration <= 0) return
+            val percent = (source.sampleTime * 85 / duration).toInt().coerceIn(1, 85)
+            if (percent > last) {
+                last = percent
+                progress(percent)
+            }
+        }
         if (mime == MediaFormat.MIMETYPE_AUDIO_RAW) {
             val data = ByteBuffer.allocateDirect(256 * 1024)
             while (true) {
@@ -75,6 +85,7 @@ suspend fun decodeAudio(context: Context, uri: Uri): ShortArray {
                 if (count < 0) break
                 data.position(0).limit(count)
                 mono.append(data, format)
+                report()
                 if (!source.advance()) break
             }
             return mono.finish()
@@ -99,6 +110,7 @@ suspend fun decodeAudio(context: Context, uri: Uri): ShortArray {
                             inputEnded = true
                         } else {
                             codec.queueInputBuffer(slot, 0, count, source.sampleTime, 0)
+                            report()
                             source.advance()
                         }
                         idle = 0

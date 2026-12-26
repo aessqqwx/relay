@@ -9,6 +9,36 @@ import org.junit.Test
 import java.nio.charset.MalformedInputException
 
 class PracticeTest {
+    @Test fun verseSeparatorsAndContinuousPhrases() {
+        val lines = listOf("Одна строка", "Ещё одна", "Третья строка", "Четвёртая")
+        assertEquals(lines, splitText(lines.joinToString("\u2028")).map { it.text })
+        val plain = "длинная строка без знаков ".repeat(9).trim()
+        val parts = splitText(plain)
+        assertTrue(parts.size > 2)
+        assertEquals(plain, parts.joinToString(" ") { it.text })
+    }
+
+    @Test fun manualBreaksPreserveAudioRange() {
+        val lines = markedLines(Fragment("", 310, 2810, true), "раз\nдва\n\nтри")
+        assertEquals(3, lines.size)
+        assertEquals(310, lines.first().start)
+        assertEquals(2810, lines.last().end)
+        assertTrue(lines.zipWithNext().all { (a, b) -> a.end == b.start })
+        assertTrue(lines.first().newStanza)
+        assertTrue(markedLines(Fragment("", 1, 2), "а\nб").isEmpty())
+    }
+
+    @Test fun quietBackgroundAllowsShortVerseBreaks() {
+        val samples = ShortArray(PRACTICE_RATE * 4) {
+            if (it % PRACTICE_RATE < 12000) 6000 else 520
+        }
+        val progress = mutableListOf<Int>()
+        val lines = byPauses(samples) { progress.add(it) }
+        assertEquals(4, lines.size)
+        assertTrue(lines.zipWithNext().all { (a, b) -> a.end <= b.start })
+        assertEquals(progress.sorted(), progress)
+    }
+
     @Test fun recordingWaitsAfterEachLineAndTrimsFinalSilence() = runBlocking {
         val audio = ShortArray(PRACTICE_RATE * 4) { if (it / PRACTICE_RATE % 2 == 0) 3000 else 0 }
         val lines = byPauses(audio)

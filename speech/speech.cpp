@@ -57,11 +57,21 @@ Java_app_relay_practice_Whisper_decode(JNIEnv *env, jobject self, jobject assets
     params.print_progress = params.print_realtime = params.print_timestamps = false;
     params.no_context = true;
     params.token_timestamps = true;
-    params.max_len = 55;
+    params.max_len = 36;
+    struct Progress { JNIEnv *env; jobject receiver; jmethodID method; };
+    auto method = env->GetMethodID(env->GetObjectClass(self), "progress", "(I)V");
+    if (!method) return false;
+    Progress progress{env, self, method};
+    // whisper_full reports progress synchronously on the calling thread.
+    params.progress_callback_user_data = &progress;
+    params.progress_callback = [](whisper_context *, whisper_state *, int value, void *data) {
+        auto &p = *static_cast<Progress *>(data);
+        if (!p.env->ExceptionCheck()) p.env->CallVoidMethod(p.receiver, p.method, value);
+    };
     params.split_on_word = true;
     params.abort_callback = cancelled;
     params.abort_callback_user_data = &token;
-    if (cancelled(&token) || whisper_full(context.get(), params, audio.data(), count) != 0) return false;
+    if (cancelled(&token) || whisper_full(context.get(), params, audio.data(), count) != 0 || env->ExceptionCheck()) return false;
 
     auto cls = env->GetObjectClass(self);
     if (!cls) return false;

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -141,9 +140,9 @@ internal fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Uni
     val shape = RoundedCornerShape(26.dp)
     Box(modifier.clip(shape).background(if (enabled) Ink.copy(alpha = .8f) else Plate)
         .border(1.dp, Line, shape)) {
-        if (enabled) Canvas(Modifier.matchParentSize().blur(24.dp)) {
+        if (enabled) Canvas(Modifier.matchParentSize()) {
             val halo = Offset(size.width * .22f, size.height * .12f)
-            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .34f), Color.Transparent),
+            drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .28f), Color.Transparent),
                 center = halo, radius = size.width * .7f), size.width * .7f, halo)
             val corner = Offset(size.width, size.height)
             drawCircle(Brush.radialGradient(listOf(accent.copy(alpha = .17f), Color.Transparent),

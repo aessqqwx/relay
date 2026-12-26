@@ -166,7 +166,8 @@ fun RelayApp(
                                                 valueRange = minVolume.toFloat()..maxVolume.toFloat(),
                                                 enabled = selected != null && phase != Phase.Reconnecting)
                                         }
-                                        Secondary(label(R.string.chat), click = chat)
+                                        QuickActions(chat)
+                                        if (practice.preparing) WorkProgress(practice)
                                     }
                                     Page.Back -> Unit
                                 }

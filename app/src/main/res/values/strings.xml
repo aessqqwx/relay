@@ -68,4 +68,9 @@
     <string name="stats">Подготовка маршрута %1$d мс\nПропуски %2$d · опустошения буфера %3$d</string>
     <string name="dsp95">Обработка 95%% блоков до %1$d мкс</string>
     <string name="check_connection">Проверь подключение гарнитуры</string>
+    <string name="printer">Принтер</string>
+    <string name="printer_wifi">В панели сети выключи мобильные данные и выбери Wi-Fi DIRECT‑…‑Pantum. Если Android спросит, останься в сети без интернета.</string>
+    <string name="network_panel">Открыть панель сети</string>
+    <string name="printer_service">Включи службу печати и выбери принтер. Для отправки открой документ и выбери «Печать». После печати верни мобильные данные.</string>
+    <string name="print_settings">Службы печати</string>
 </resources>

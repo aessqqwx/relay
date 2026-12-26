@@ -36,7 +36,7 @@
     <string name="finish">Завершить</string>
     <string name="part">Строка %1$d из %2$d</string>
     <string name="play">Слушать со строки %1$d</string>
-    <string name="reset">Другой материал</string>
+    <string name="reset">Новый файл</string>
     <string name="edit_audio">Текст фразы</string>
     <string name="practice_devices">Выбрать выход</string>
     <string name="mic_needed">Разреши доступ к микрофону для автопродолжения.</string>
@@ -44,7 +44,7 @@
     <string name="header">Строки</string>
     <string name="text_file_hint">MP3, M4A, AAC или WAV до 10 минут. Границы фраз можно поправить.</string>
     <string name="chunk">Строка %1$d</string>
-    <string name="silence_notice">Строки разделены по паузам. Можно уточнить границы по речи и добавить текст.</string>
+    <string name="silence_notice">Для текста и точной правки запусти распознавание.</string>
     <string name="single_line">Паузы не найдены. Распознай текст или раздели запись вручную через «Правка».</string>
-    <string name="processing_notice">Распознавание займёт время. Пока идёт обработка, оставь экран открытым.</string>
+    <string name="processing_notice">Можешь свернуть Relay. Не закрывай приложение из списка недавних.</string>
 </resources>

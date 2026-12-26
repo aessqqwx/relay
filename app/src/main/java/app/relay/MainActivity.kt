@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        practice.stop()
+        practice.leaveScreen()
         deviceQuery?.cancel()
         contentResolver.unregisterContentObserver(volumeObserver)
         unregisterReceiver(receiver)
@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity() {
 
     private fun navigate(to: Page) {
         if (to == Page.Practice && RelayService.controller.current.active) return
-        if (screen == Page.Practice && to != screen) practice.stop()
+        if (screen == Page.Practice && to != screen) practice.leaveScreen()
         if (to == Page.Devices || to == Page.Access) {
             if (screen == Page.Home || screen == Page.Practice) returnTo = screen
             denied = false

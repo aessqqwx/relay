@@ -5,7 +5,7 @@ import androidx.annotation.Keep
 import java.util.concurrent.atomic.AtomicLong
 
 @Keep
-class Whisper(private val assets: AssetManager) {
+class Whisper(private val assets: AssetManager, private val report: (Int) -> Unit) {
     companion object {
         private val counter = AtomicLong()
         private val lock = Any()
@@ -17,6 +17,9 @@ class Whisper(private val assets: AssetManager) {
     private var duration = 0
     private external fun decode(assets: AssetManager, samples: ShortArray, token: Long): Boolean
     private external fun cancel(token: Long)
+
+    @Keep
+    fun progress(percent: Int) = report(percent.coerceIn(1, 99))
 
     fun stop() = cancel(id)
 

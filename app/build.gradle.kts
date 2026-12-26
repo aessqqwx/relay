@@ -15,8 +15,8 @@ android {
         applicationId = "app.relay"
         minSdk = 31
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.2.0"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "PRACTICE", (!liveOnly).toString())
     }

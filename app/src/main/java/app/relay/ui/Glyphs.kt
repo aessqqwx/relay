@@ -29,8 +29,8 @@ internal fun GlyphField(modifier: Modifier, wave: State<Float>? = null) {
             textAlign = Paint.Align.CENTER
         }
     }
-    Canvas(modifier) {
-        val pitch = (if (wave == null) 6 else 17).dp.toPx()
+    Canvas(modifier.graphicsLayer()) {
+        val pitch = (if (wave == null) 7 else 23).dp.toPx()
         val reach = hypot(center.x, center.y).coerceAtLeast(1f)
         val progress = wave?.value ?: 0f
         paint.color = ink
@@ -67,11 +67,13 @@ internal fun Reveal(motion: Boolean, blur: Boolean, content: @Composable () -> U
         else progress.snapTo(1f)
     }
     Box(Modifier.fillMaxSize()) {
-        val radius = if (blur) (11f * (1f - progress.value)).dp else 0.dp
+        val blurred by remember { derivedStateOf { progress.value < .36f } }
+        val radius = if (blur && blurred) 5.dp else 0.dp
         Box(Modifier.fillMaxSize().blur(radius).graphicsLayer {
             alpha = (progress.value * 1.65f + 0.08f).coerceAtMost(1f)
         }) { content() }
-        if (progress.value < 1f) GlyphField(Modifier.fillMaxSize(), progress.asState())
+        val revealing by remember { derivedStateOf { progress.value < 1f } }
+        if (revealing) GlyphField(Modifier.fillMaxSize(), progress.asState())
     }
 }
 
@@ -85,15 +87,12 @@ internal fun Snow(modifier: Modifier) {
     LaunchedEffect(Unit) {
         if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
         val start = withFrameNanos { it }
-        var shownAt = start
+
         while (true) withFrameNanos { now ->
-            if (now - shownAt >= 33_000_000L) {
-                seconds.floatValue = (now - start) / 1e9f
-                shownAt = now
-            }
+            seconds.floatValue = (now - start) / 1e9f
         }
     }
-    Canvas(modifier) {
+    Canvas(modifier.graphicsLayer()) {
         val t = seconds.floatValue
         for (f in flakes) {
             val x = f[0] * size.width + sin(t * 0.4f + f[2] * 6f) * 9.dp.toPx()

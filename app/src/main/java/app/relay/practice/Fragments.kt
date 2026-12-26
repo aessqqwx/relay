@@ -34,7 +34,7 @@ internal fun readExerciseText(stream: InputStream): String {
 fun splitText(text: String): List<Fragment> {
     val result = mutableListOf<Fragment>()
     var stanza = false
-    for (line in text.lineSequence()) {
+    for (line in text.replace('\u2028', '\n').replace('\u2029', '\n').lineSequence()) {
         if (line.isBlank()) {
             stanza = result.isNotEmpty()
             continue
@@ -43,13 +43,15 @@ fun splitText(text: String): List<Fragment> {
         for (sentence in sentences) {
             var start = 0
             while (start < sentence.length) {
-                val window = sentence.substring(start, minOf(start + 110, sentence.length))
+                val limit = if (sentence.substring(start, minOf(start + 48, sentence.length)).contains(' ')) 48 else 110
+                val window = sentence.substring(start, minOf(start + limit, sentence.length))
                 val punctuation = window.indexOfLast { it in ",;:—" }
                 val split = when {
+                    punctuation >= 15 && window.length >= 34 && punctuation < window.length - 4 -> punctuation + 1
                     start + window.length == sentence.length -> window.length
-                    punctuation > 30 -> punctuation + 1
+                    punctuation > 15 -> punctuation + 1
                     window.lastIndexOf(' ') > 0 -> window.lastIndexOf(' ')
-                    window.last().isHighSurrogate() -> 109
+                    window.last().isHighSurrogate() -> window.length - 1
                     else -> 110
                 }
                 val phrase = window.take(split).trim()
@@ -65,31 +67,61 @@ fun splitText(text: String): List<Fragment> {
     return result
 }
 
-fun byPauses(samples: ShortArray): List<Fragment> {
+fun byPauses(samples: ShortArray, progress: (Int) -> Unit = {}): List<Fragment> {
     val total = samples.size / SAMPLES_PER_MS
     require(total > 0)
+    // 10 ms RMS windows tolerate clicks and low-level background audio.
+    val levels = IntArray((total + 9) / 10) { frame ->
+        val from = frame * 160
+        val to = minOf(from + 160, samples.size)
+        var energy = 0L
+        for (i in from until to) energy += samples[i].toLong() * samples[i]
+        if (frame % 600 == 0) progress(frame * 500 / total)
+        sqrt(energy.toDouble() / (to - from)).toInt()
+    }
+    val sorted = levels.sortedArray()
+    val noise = sorted[sorted.size / 10]
+    val voice = sorted[sorted.size * 9 / 10]
+    val threshold = minOf(noise * 2 + 60, voice / 4).coerceAtLeast(45)
     val chunks = mutableListOf<Fragment>()
     var start = 0
     var silence = 0
     var heard = false
-    for (ms in 0 until total) {
-        val offset = ms * SAMPLES_PER_MS
-        var peak = 0
-        for (i in offset until offset + SAMPLES_PER_MS) peak = max(peak, abs(samples[i].toInt()))
-        if (peak < 420) {
-            silence++
+    for ((frame, level) in levels.withIndex()) {
+        val ms = frame * 10
+        if (frame % 600 == 0) progress(50 + frame * 490 / total)
+        if (level < threshold) {
+            silence += minOf(10, total - ms)
         } else {
-            if (heard && silence >= 420 && ms - start > 750) {
-                chunks.add(Fragment("", start, ms - silence + 150))
-                start = ms - 120
+            if (heard && silence >= 210 && ms - silence - start >= 450) {
+                val pad = minOf(120, silence / 2)
+                chunks.add(Fragment("", start, ms - silence + pad))
+                start = ms - pad
             }
             heard = true
             silence = 0
         }
     }
-    // Avoid waiting through a long silent tail before the last answer.
     val end = if (heard && silence >= 420) total - silence + 150 else total
     return chunks + Fragment("", start, end)
+}
+
+// Manual line breaks override punctuation. Keep the original audio interval intact.
+internal fun markedLines(part: Fragment, value: String): List<Fragment> {
+    val lines = value.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    if (lines.isEmpty()) return emptyList()
+    val duration = part.end - part.start
+    if (duration > 0 && duration < lines.size) return emptyList()
+    val length = lines.sumOf { it.length }
+    var cursor = part.start
+    var chars = 0
+    return lines.mapIndexed { i, line ->
+        chars += line.length
+        val end = if (duration == 0) 0 else
+            (part.start + (duration.toLong() * chars / length).toInt())
+                .coerceIn(cursor + 1, part.end - (lines.lastIndex - i))
+        Fragment(line, cursor, end, i == 0 && part.newStanza).also { cursor = end }
+    }
 }
 
 // Compact overview for the editor and repeat screen. Indexes refer to the original recording.

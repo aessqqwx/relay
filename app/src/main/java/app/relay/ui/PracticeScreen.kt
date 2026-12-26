@@ -1,6 +1,14 @@
 package app.relay.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,21 +36,31 @@ import kotlin.math.roundToInt
 fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                    auto: (Boolean) -> Unit, file: (Boolean) -> Unit) {
     var edit by remember { mutableIntStateOf(-1) }
+    var lines by remember { mutableStateOf(false) }
+    if (lines) LineEditor(practice) { lines = false }
+    var remove by remember { mutableStateOf(false) }
+    if (remove) AlertDialog(
+        onDismissRequest = { remove = false },
+        title = { Text("Закрыть файл?") },
+        text = { Text("Разметка исчезнет из Relay. Исходный файл останется на телефоне.") },
+        confirmButton = { TextButton({ remove = false; practice.remove() }) { Text("Закрыть файл") } },
+        dismissButton = { TextButton({ remove = false }) { Text(label(R.string.cancel)) } }
+    )
     if (edit in practice.parts.indices) {
         EditDialog(practice, edit) { edit = -1 }
     }
     when {
         practice.preparing -> Body {
-            Title(label(if (practice.stage == Stage.Import) R.string.importing else R.string.decoding))
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (practice.stage == Stage.Recognize) Detail(label(R.string.processing_notice))
+            Title("По строкам")
+            WorkProgress(practice)
+            Detail(label(R.string.processing_notice))
             Secondary(label(R.string.cancel)) { practice.stop() }
         }
         practice.stage == Stage.Complete -> Body {
             Title(label(R.string.finished))
             if (selected == null) Primary(label(R.string.choose), click = choose)
             else Primary(label(R.string.start_again)) { practice.play(selected) }
-            Secondary(label(R.string.reset)) { practice.reset() }
+            Secondary("К строкам") { practice.select(0) }
         }
         practice.busy && practice.parts.isNotEmpty() -> Body {
             val part = practice.parts[practice.index]
@@ -74,7 +92,10 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             Secondary(label(R.string.stop)) { practice.stop() }
         }
         practice.parts.isEmpty() -> Body {
-            var input by remember { mutableStateOf(false) }
+            var input by remember { mutableStateOf(practice.text.isNotEmpty()) }
+            if (practice.count > 0) TextButton({ practice.switchTo(practice.count - 1) }) {
+                Text("Вернуться к файлам (${practice.count})")
+            }
             Title(label(R.string.practice))
             Detail(label(R.string.practice_hint))
             if (practice.message != 0) Detail(label(practice.message), Coral)
@@ -95,13 +116,32 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                 Primary(label(R.string.prepare), practice.text.isNotBlank()) { practice.prepareText() }
             }
         }
-        else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(24.dp, 16.dp),
+        else -> key(practice.slot) {
+            LazyColumn(Modifier.fillMaxSize().pointerInput(practice.slot, practice.count) {
+                var distance = 0f
+                val threshold = 52.dp.toPx()
+                detectHorizontalDragGestures(
+                    onDragStart = { distance = 0f },
+                    onDragEnd = {
+                        if (distance > threshold) practice.switchTo(practice.slot - 1)
+                        if (distance < -threshold) practice.switchTo(practice.slot + 1)
+                    }
+                ) { change, dx -> change.consume(); distance += dx }
+            }, contentPadding = PaddingValues(16.dp, 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) { Title(label(R.string.header)) }
-                        TextButton(onClick = practice::reset) { Text(label(R.string.reset)) }
+                        IconButton({ practice.add() }, enabled = practice.count < 3) {
+                            Icon(Icons.Default.Add, label(R.string.reset), tint = if (practice.count < 3) Accent else Faint)
+                        }
+                        IconButton({ remove = true }) { Icon(Icons.Default.Delete, "Закрыть файл") }
+                    }
+                    Glass(Modifier.fillMaxWidth()) { FileStrip(practice) }
+                    if (!practice.hasAudio) Secondary("Расставить паузы") { lines = true }
+                    if (practice.count == 3) {
+                        Detail("Открыты три файла. Закрой один, чтобы добавить новый.")
                     }
                     if (practice.message != 0) Detail(label(practice.message), Coral)
                     if (practice.hasAudio) RecordingPreview(practice, practice.parts[practice.index])
@@ -131,6 +171,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                     TextButton(onClick = { edit = i }) { Text(label(R.string.adjust)) }
                 }
                 HorizontalDivider(color = Line)
+            }
             }
         }
     }
@@ -187,6 +228,7 @@ private fun EditDialog(practice: Practice, i: Int, close: () -> Unit) {
     var upper by remember { mutableIntStateOf(part.end) }
     var cut by remember { mutableIntStateOf((lower + upper) / 2) }
     val current = part.copy(text = field.text, start = lower, end = upper)
+    val marked = remember(field.text, lower, upper) { markedLines(current, field.text) }
     val point = if (timed) cut else field.selection.start
     val canDivide = if (timed) point in lower + 1 until upper else
         field.text.take(point).isNotBlank() && field.text.drop(point).isNotBlank()
@@ -195,7 +237,17 @@ private fun EditDialog(practice: Practice, i: Int, close: () -> Unit) {
         title = { Text(label(R.string.edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(field, { field = it }, label = { Text(label(R.string.edit_audio)) })
+                OutlinedTextField(field, { field = it }, minLines = 3, maxLines = 7,
+                    label = { Text(label(R.string.edit_audio)) })
+                if (field.text.isNotBlank()) {
+                    val pos = field.selection.start
+                    TextButton(enabled = field.text.take(pos).isNotBlank() && field.text.drop(pos).isNotBlank() &&
+                        !field.text[pos - 1].isHighSurrogate(), onClick = {
+                        field = TextFieldValue(field.text.take(pos) + "\n" + field.text.drop(pos), TextRange(pos + 1))
+                    }) { Text("Пауза в месте курсора") }
+                    Detail(if (timed) "Каждая строка — отдельный фрагмент. Время оценим по длине текста. Для точного разреза используй ползунок."
+                        else "Поставь курсор между словами. Каждая новая строка добавит паузу.")
+                }
                 if (timed) {
                     val min = practice.parts.getOrNull(i - 1)?.end ?: 0
                     val max = next?.start ?: practice.duration
@@ -212,11 +264,11 @@ private fun EditDialog(practice: Practice, i: Int, close: () -> Unit) {
                     Detail(label(R.string.cut_audio, cut / 1000f))
                     Slider(cut.toFloat(), { cut = it.roundToInt() }, valueRange = lower.toFloat()..upper.toFloat())
                 } else Detail(label(R.string.cut_hint))
-                TextButton(enabled = canDivide, onClick = {
+                TextButton(enabled = canDivide && marked.size <= 1, onClick = {
                     practice.replace(i, 1, splitPart(current, point))
                     close()
                 }) { Text(label(R.string.divide)) }
-                if (next != null) TextButton(onClick = {
+                if (next != null && marked.size <= 1) TextButton(onClick = {
                     val merged = current.copy(text = (field.text + " " + next.text).trim(), end = next.end)
                     practice.replace(i, 2, listOf(merged))
                     close()
@@ -225,10 +277,79 @@ private fun EditDialog(practice: Practice, i: Int, close: () -> Unit) {
         },
         confirmButton = {
             TextButton(enabled = timed || field.text.isNotBlank(), onClick = {
-                practice.replace(i, 1, listOf(current))
+                practice.replace(i, 1, marked.ifEmpty { listOf(current) })
+                close()
+            }) { Text(if (marked.size > 1) "Сохранить · ${marked.size}" else label(R.string.save)) }
+        },
+        dismissButton = { TextButton(onClick = close) { Text(label(R.string.cancel)) } },
+    )
+}
+
+@Composable
+internal fun WorkProgress(practice: Practice) {
+    val value = practice.progress
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label(if (practice.stage == Stage.Import) R.string.importing else R.string.decoding),
+                Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            Text(label(R.string.percent, value), color = Accent)
+        }
+        LinearProgressIndicator(progress = { value / 100f }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun FileStrip(practice: Practice) {
+    val pos = practice.slot
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ practice.switchTo(pos - 1) }, enabled = pos > 0) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Предыдущий файл")
+        }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(practice.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
+            Text("Файл ${pos + 1} из ${practice.count}   ·   ${practice.parts.size} фр.   ·   100%",
+                color = Accent, fontSize = 12.sp)
+        }
+        IconButton({ practice.switchTo(pos + 1) }, enabled = pos + 1 < practice.count) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующий файл")
+        }
+    }
+}
+
+@Composable
+private fun LineEditor(practice: Practice, close: () -> Unit) {
+    var field by remember {
+        mutableStateOf(TextFieldValue(practice.parts.joinToString("\n") { if (it.newStanza) "\n" + it.text else it.text }))
+    }
+    val pos = field.selection.start
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Паузы между строками") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Detail("Каждая строка звучит отдельно. Удали перенос, чтобы соединить две строки.")
+                OutlinedTextField(field, { if (it.text.length <= MAX_TEXT * 2) field = it },
+                    minLines = 4, maxLines = 10, modifier = Modifier.fillMaxWidth())
+                Secondary("Пауза в месте курсора", pos > 0 && pos < field.text.length &&
+                    !field.text[pos - 1].isHighSurrogate()) {
+                    field = TextFieldValue(field.text.take(pos) + "\n" + field.text.drop(pos), TextRange(pos + 1))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = field.text.isNotBlank(), onClick = {
+                var stanza = false
+                val lines = mutableListOf<Fragment>()
+                field.text.lineSequence().forEach { line ->
+                    if (line.isBlank()) stanza = lines.isNotEmpty() else {
+                        lines += Fragment(line.trim(), newStanza = stanza)
+                        stanza = false
+                    }
+                }
+                practice.replace(0, practice.parts.size, lines)
                 close()
             }) { Text(label(R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = close) { Text(label(R.string.cancel)) } },
+        dismissButton = { TextButton(close) { Text(label(R.string.cancel)) } }
     )
 }
