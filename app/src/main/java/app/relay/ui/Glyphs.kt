@@ -88,7 +88,9 @@ internal fun Snow(modifier: Modifier) {
         if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
         val start = withFrameNanos { it }
 
-        while (true) withFrameNanos { now ->
+        while (true) {
+            kotlinx.coroutines.delay(24)
+            val now = withFrameNanos { it }
             seconds.floatValue = (now - start) / 1e9f
         }
     }

@@ -20,9 +20,6 @@
     <string name="service_error">Не удалось запустить передачу в фоне. Открой Relay и проверь разрешения.</string>
     <string name="notifications_error">Включи уведомления Relay и канал «Связь», чтобы остановка была доступна из шторки.</string>
     <string name="reconnect_error">За 30 секунд гарнитура не подключилась. Проверь Bluetooth и начни заново.</string>
-    <string name="setupTitle">Голос в наушнике</string>
-    <string name="setupIntro">Подключи наушник и говори в микрофон телефона. Звук останется между вами.</string>
-    <string name="setupStart">Настроить связь</string>
     <string name="settings">Настройки Relay</string>
     <string name="grant">Разрешить</string>
     <string name="later">Позже</string>
@@ -39,7 +36,7 @@
     <string name="device">Гарнитура</string>
     <string name="choose">Выбрать гарнитуру</string>
     <string name="bt_settings">Настройки Bluetooth</string>
-    <string name="bt_disabled">Включи Bluetooth и подключи наушник.</string>
+    <string name="bt_disabled">Bluetooth выключен</string>
     <string name="no_devices">Подключи гарнитуру в настройках Bluetooth.</string>
     <string name="no_media">Включи мультимедиа для гарнитуры в настройках Bluetooth.</string>
     <string name="call_only">Доступен только профиль звонков. Для передачи голоса нужен мультимедийный выход.</string>
@@ -51,11 +48,9 @@
     <string name="check_title">Проверка звука</string>
     <string name="check_info">Скажи пару слов рядом с телефоном. Полосы покажут громкость голоса. Уточни у слушателя, слышно ли тебя.</string>
     <string name="check_end">Закончить проверку</string>
-    <string name="connected">На связи</string>
     <string name="volume">Громкость</string>
     <string name="classroom">Класс</string>
     <string name="class_hint">Приглушает фоновый шум</string>
-    <string name="chat">Открыть ChatGPT</string>
     <string name="open_error">Нет приложения, которое может открыть эту ссылку.</string>
     <string name="level">Уровень микрофона</string>
     <string name="volume_error">Измени громкость аппаратными кнопками телефона.</string>
@@ -74,4 +69,6 @@
     <string name="printer_service">Включи службу печати и выбери принтер. Для отправки открой документ и выбери «Печать». После печати верни мобильные данные.</string>
     <string name="print_settings">Службы печати</string>
     <string name="school">Учёба</string>
+    <string name="need_headset">Подключите наушники</string>
+    <string name="bluetooth_access">Разрешите доступ к Bluetooth</string>
 </resources>

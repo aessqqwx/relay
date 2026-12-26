@@ -1,6 +1,10 @@
 package app.relay.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,18 +46,10 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
         if (granted) practice.record()
         else android.widget.Toast.makeText(context, "Для записи нужен микрофон", android.widget.Toast.LENGTH_SHORT).show()
     }
-    var reference by remember { mutableStateOf(false) }
-    if (reference) {
-        var poem by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { reference = false }, title = { Text("Оригинал стиха") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Detail("Вставь строки в порядке чтения, включая название, если оно звучит. Время оценим по паузам и длине строк. Проверь разметку перед запуском.")
-                    OutlinedTextField(poem, { poem = it.take(MAX_TEXT) },minLines = 4,maxLines = 9)
-                }
-            },
-            confirmButton = { TextButton({ reference = false; practice.recognize(poem) }, enabled = poem.isNotBlank()) { Text("Разметить") } },
-            dismissButton = { TextButton({ reference = false }) { Text("Отмена") } })
+    var track by remember { mutableIntStateOf(-1) }
+    if (track in practice.parts.indices && practice.hasAudio) {
+        TrackEditor(practice,track,selected) { track = -1 }
+        return
     }
     var edit by remember { mutableIntStateOf(-1) }
     var lines by remember { mutableStateOf(false) }
@@ -80,7 +76,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             Secondary("Отменить") { practice.stop() }
         }
         practice.preparing -> Body {
-            Title("По строкам")
+            Title("Подготовка")
             WorkProgress(practice)
             Detail(label(R.string.processing_notice))
             Secondary(label(R.string.cancel)) { practice.stop() }
@@ -132,31 +128,32 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             Secondary(label(R.string.stop)) { practice.stop() }
         }
         practice.parts.isEmpty() -> Body {
-            var input by remember { mutableStateOf(practice.text.isNotEmpty()) }
             if (practice.count > 0) TextButton({ practice.switchTo(practice.count - 1) }) {
                 Text("Вернуться к файлам (${practice.count})")
             }
-            Title(label(R.string.practice))
-            Detail(label(R.string.practice_hint))
+            Title("MP3 и текст")
+            Detail("Выбери запись и вставь текст. Каждая непустая строка станет отдельным фрагментом.")
             if (practice.message != 0) Detail(label(practice.message), Coral)
-            if (!input) Glass(Modifier.fillMaxWidth()) { PauseIllustration() }
-            Primary(label(R.string.recording)) { file(true) }
-            Secondary("Записать голос") { mic.launch(android.Manifest.permission.RECORD_AUDIO) }
-            Detail("Диктофон хранит запись в памяти до закрытия файла или приложения.")
-            Detail(label(R.string.text_file_hint))
-            HorizontalDivider(color = Line)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Secondary(label(if (input) R.string.hide_text else R.string.paste_text)) { input = !input }
+            Glass(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Detail(if (practice.hasAudio) "01   /   Файл готов" else "01   /   Аудио",Accent)
+                    if (practice.hasAudio) Text(practice.name, maxLines=2)
+                    Secondary(if (practice.hasAudio) "Заменить файл" else "Выбрать MP3") { file(true) }
                 }
-                Box(Modifier.weight(1f)) { Secondary(label(R.string.file)) { file(false) } }
             }
-            if (input) {
-                OutlinedTextField(practice.text, { practice.text = it.take(MAX_TEXT) },
-                    minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text(label(R.string.enter)) })
-                Primary(label(R.string.prepare), practice.text.isNotBlank()) { practice.prepareText() }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Detail("02   /   Текст",Accent)
+                Spacer(Modifier.weight(1f))
+                TextButton({ file(false) }) { Text("Загрузить TXT") }
             }
+            OutlinedTextField(practice.text, { practice.text = it.take(MAX_TEXT) },
+                minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Название\nПервая строка\nВторая строка") })
+            Primary(if (practice.hasAudio) "Нарезать по строкам" else "Озвучить текст без MP3",
+                practice.text.isNotBlank()) { practice.prepareText() }
+            if (practice.hasAudio) Secondary("Открыть без нарезки") { practice.openWhole() }
+            else Secondary("Записать голос") { mic.launch(android.Manifest.permission.RECORD_AUDIO) }
+            Detail("MP3, M4A, AAC или WAV до 10 минут. Запись диктофона хранится только до закрытия.")
         }
         else -> key(practice.slot) {
             LazyColumn(Modifier.fillMaxSize().pointerInput(practice.slot, practice.count) {
@@ -174,7 +171,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Title(label(R.string.header)) }
+                        Box(Modifier.weight(1f)) { Title("Выполнено") }
                         IconButton({ practice.add() }, enabled = practice.count < 3) {
                             Icon(Icons.Default.Add, label(R.string.reset), tint = if (practice.count < 3) Accent else Faint)
                         }
@@ -186,7 +183,11 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                         Detail("Открыты три файла. Закрой один, чтобы добавить новый.")
                     }
                     if (practice.message != 0) Detail(label(practice.message), Coral)
-                    if (practice.hasAudio) RecordingPreview(practice, practice.parts[practice.index])
+                    if (practice.hasAudio) {
+                        RecordingPreview(practice, practice.parts[practice.index])
+                        Secondary("Изменить границы · строка ${practice.index+1}") { track = practice.index }
+                        if (practice.parts.size > 1) Detail("Границы рассчитаны по длине строк. Проверь их перед прослушиванием.")
+                    }
                     Entry(selected?.name ?: label(R.string.choose), label(R.string.practice_devices), click = choose)
                     if (practice.hasAudio && selected != null) {
                         Primary("Слушать целиком") { practice.play(selected, true) }
@@ -202,16 +203,6 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                     } else if (practice.automatic) Detail("Держи телефон рядом. При сворачивании микрофон отключится.")
 
                     if (selected != null) Primary(label(R.string.play, practice.index + 1)) { practice.play(selected) }
-                    if (practice.hasAudio) {
-                        Secondary("Вставить оригинал стиха") { reference = true }
-                        if (!practice.transcribed) {
-                            Setting("Русская речь", "Выключи для автоопределения языка", practice.russian, practice::language)
-                            Detail(label(if (practice.parts.size == 1) R.string.single_line else R.string.silence_notice))
-                            Secondary(label(R.string.recognize), click = practice::recognize)
-                        } else {
-                            Secondary(label(R.string.use_pauses), click = practice::usePauses)
-                        }
-                    }
                     Detail(label(R.string.part, practice.index + 1, practice.parts.size), Accent)
                 }
             }
@@ -233,24 +224,104 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
     }
 }
 
-// Illustrates the pause between two lines before any recording is loaded.
 @Composable
-private fun PauseIllustration() {
-    val accent = Accent
-    val levels = remember { intArrayOf(2, 4, 3, 7, 11, 16, 7, 6, 12, 8, 3, 7, 13, 18, 12, 4, 9, 6, 2, 1) }
-    Canvas(Modifier.fillMaxWidth().height(155.dp)) {
-        val step = size.width / 52
-        repeat(2) { side ->
-            levels.forEachIndexed { index, value ->
-                val x = step * (if (side == 0) index + 1 else index + 32)
-                val h = value * size.height / 52f
-                drawLine(if (side == 0) accent else Faint, Offset(x, center.y - h), Offset(x, center.y + h),
-                    step * 0.55f, StrokeCap.Round)
-            }
-            val x = center.x + (side * 2 - 1) * step
-            drawLine(Paper, Offset(x, center.y - 14.dp.toPx()), Offset(x, center.y + 14.dp.toPx()),
-                step, StrokeCap.Round)
+internal fun TrackEditor(p: Practice, i: Int, route: Output?, close: () -> Unit) {
+    val part = p.parts[i]
+    val min = p.parts.getOrNull(i - 1)?.start?.plus(1) ?: 0
+    val max = p.parts.getOrNull(i + 1)?.end?.minus(1) ?: p.duration
+    var a by remember { mutableIntStateOf(part.start) }
+    var b by remember { mutableIntStateOf(part.end) }
+    var cursor by remember { mutableIntStateOf((a + b) / 2) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var viewCenter by remember { mutableFloatStateOf(cursor.toFloat()) }
+    val span = ((max - min) / zoom).coerceAtLeast(1f)
+    val left = (viewCenter - span/2).coerceIn(min.toFloat(), (max - span).coerceAtLeast(min.toFloat()))
+    val ink = Accent
+    val peaks = p.peaks
+    val locked = p.previewing
+    fun finish() { if (p.previewing) p.stop(); close() }
+    androidx.activity.compose.BackHandler { finish() }
+    Body {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BackButton { finish() }
+            Text("Фрагмент ${i+1} из ${p.parts.size}",fontWeight = FontWeight.Bold)
         }
+        if (part.text.isNotBlank()) Text(part.text, fontSize = 21.sp)
+        Detail("Перетащи края выделения. Коснись волны, чтобы поставить точку разреза.")
+        Row {
+            Text("%.2f с".format(a/1000f),color=ink)
+            Spacer(Modifier.weight(1f))
+            Text("%.2f с".format(b/1000f),color=ink)
+        }
+        Canvas(Modifier.fillMaxWidth().height(154.dp)
+            .pointerInput(left,span,locked) {
+                detectTapGestures { point ->
+                    if (!locked) cursor = (left + point.x / size.width * span).roundToInt().coerceIn(a,b)
+                }
+            }.pointerInput(zoom,locked) {
+                var grip = 0
+                var startX = 0f
+                var origin = 0f
+                var drag = 0f
+                detectDragGestures(onDragStart = { point ->
+                    val offset = (viewCenter - span/2).coerceIn(min.toFloat(), (max - span).coerceAtLeast(min.toFloat()))
+                    origin = offset + span/2
+                    startX = offset + point.x/size.width*span
+                    drag = 0f
+                    val radius = 24.dp.toPx()/size.width*span
+                    val da = kotlin.math.abs(startX-a)
+                    val db = kotlin.math.abs(startX-b)
+                    grip = when {
+                        da <= radius && da < db -> 1
+                        db <= radius -> 2
+                        else -> 0
+                    }
+                }) { change, distance ->
+                    if (!locked) {
+                        change.consume()
+                        drag += distance.x / size.width * span
+                        val time = (startX + drag).roundToInt()
+                        when (grip) {
+                            1 -> a = time.coerceIn(min,b-1)
+                            2 -> b = time.coerceIn(a+1,max)
+                            else -> viewCenter = (origin-drag).coerceIn(min.toFloat(),max.toFloat())
+                        }
+                        cursor = cursor.coerceIn(a,b)
+                    }
+                }
+            }) {
+            fun x(ms:Int) = (ms-left)/span*size.width
+            clipRect {
+                drawRect(Plate)
+                drawRect(ink.copy(.16f),Offset(x(a),0f),Size(x(b)-x(a),size.height))
+                val step = size.width/110f
+                repeat(110) { k ->
+                    val ms = left + span*(k+.5f)/110
+                    val idx = (ms / p.duration * peaks.size).toInt().coerceIn(0,peaks.lastIndex)
+                    val h = 2f+peaks[idx]*size.height*.45f
+                    drawLine(if (ms >= a && ms <= b) ink else Faint,Offset(k*step,center.y-h),
+                        Offset(k*step,center.y+h),step*.6f,StrokeCap.Round)
+                }
+                drawLine(Paper, Offset(x(cursor),0f),Offset(x(cursor),size.height),2.dp.toPx())
+                for (edge in listOf(a,b)) {
+                    drawLine(ink,Offset(x(edge),0f),Offset(x(edge),size.height),10.dp.toPx())
+                    drawLine(Ink,Offset(x(edge),size.height*.4f),Offset(x(edge),size.height*.6f),2.dp.toPx())
+                }
+            }
+        }
+        Detail("Масштаб ×%.1f   ·   Разрез %.2f с".format(zoom,cursor/1000f))
+        Slider(zoom,{ zoom = it; viewCenter = cursor.toFloat() },enabled = !locked,valueRange = 1f..12f)
+        if (p.message != 0) Detail(label(p.message),Coral)
+        if (route != null) Primary(if (locked) "Остановить" else "Прослушать выделение") {
+            if (locked) p.stop() else p.preview(route,a,b)
+        } else Detail("Для прослушивания выбери наушники на экране строк.")
+        Secondary("Разрезать здесь",!locked && cursor in a+1 until b) {
+            p.trim(i,a,b)
+            p.replace(i,1,splitPart(p.parts[i],cursor))
+            close()
+        }
+        Primary("Сохранить границы",!locked) { p.trim(i,a,b); close() }
+        Secondary("Сбросить изменения",!locked) { a=part.start; b=part.end; cursor=(a+b)/2; zoom=1f }
     }
 }
 

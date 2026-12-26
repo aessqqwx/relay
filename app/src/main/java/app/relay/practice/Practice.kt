@@ -16,7 +16,7 @@ import app.relay.session.RelayService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
-enum class Stage { Edit, Import, Recognize, Play, OpeningMic, Repeat, Speaking, Manual, Complete }
+enum class Stage { Edit, Import, Split, Play, OpeningMic, Repeat, Speaking, Manual, Complete }
 
 class Practice(private val app: Application) : AndroidViewModel(app) {
     var text by mutableStateOf("")
@@ -32,23 +32,19 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf(false)
         private set
     private var operation: Job? = null
-    private var recognizer: Whisper? = null
-    private var samples: ShortArray? = null
+    private var samples by mutableStateOf<ShortArray?>(null)
     var peaks by mutableStateOf(FloatArray(0))
-        private set
-    var transcribed by mutableStateOf(false)
         private set
     private var output: Output? = null
     private var commands: Channel<Boolean>? = null
     val hasAudio get() = samples != null
     val duration get() = (samples?.size ?: 0) / SAMPLES_PER_MS
-    val preparing get() = stage == Stage.Import || stage == Stage.Recognize
+    val preparing get() = stage == Stage.Import || stage == Stage.Split
 
     var progress by mutableIntStateOf(0)
         private set
     private fun report(value: Int) { progress = value.coerceIn(1, 99) }
     private val prefs = app.getSharedPreferences("training", 0)
-    var russian by mutableStateOf(prefs.getBoolean("ru", true))
     var timer by mutableIntStateOf(prefs.getInt("timer", 0))
     var seconds by mutableIntStateOf(0)
     var recording by mutableStateOf(false)
@@ -77,10 +73,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         prefs.edit().putInt("timer", value).apply()
         if (value > 0) automatic = false
     }
-    fun language(ru: Boolean) {
-        russian = ru
-        prefs.edit().putBoolean("ru", ru).apply()
-    }
     fun finishCapture() { recorded = true }
     fun record() {
         if (busy || parts.isNotEmpty() || !RelayService.controller.reservePractice()) return
@@ -94,7 +86,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 val audio = withContext(Dispatchers.IO) {
                     capture(app.getSystemService(AudioManager::class.java), { recorded }) { seconds = it }
                 }
-                val overview = withContext(Dispatchers.Default) { recordingPeaks(audio) }
+                val overview = withContext(Dispatchers.Default) { recordingPeaks(audio,2400) }
                 samples = audio
                 peaks = overview
                 name = "Моя запись"
@@ -118,7 +110,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     // Keep at most three decoded documents in RAM, never persist URI grants or PCM.
     private data class Document(
         val name: String, val lines: List<Fragment>, val pcm: ShortArray?,
-        val overview: FloatArray, val recognized: Boolean, val position: Int,
+        val overview: FloatArray, val position: Int,
     )
     private val saved = mutableStateListOf<Document>()
     var slot by mutableIntStateOf(0)
@@ -129,7 +121,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     private fun park() {
         if (parts.isEmpty()) return
-        saved.add(slot, Document(name, parts, samples, peaks, transcribed, index))
+        saved.add(slot, Document(name, parts, samples, peaks, index))
     }
 
     fun switchTo(target: Int) {
@@ -141,7 +133,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         parts = document.lines
         samples = document.pcm
         peaks = document.overview
-        transcribed = document.recognized
         index = document.position
         stage = Stage.Edit
         progress = 100
@@ -171,27 +162,37 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         parts = emptyList()
         samples = null
         peaks = FloatArray(0)
-        transcribed = false
         message = 0
         index = 0
+    }
+
+    fun openWhole() {
+        if (busy || duration <= 0) return
+        parts = listOf(Fragment("",0,duration))
+        progress = 100
+        message = 0
     }
 
     fun prepareText() {
         if (busy) return
         if (parts.isNotEmpty()) return
         val source = text
+        val length = duration
+        message = 0
         busy = true
         progress = 1
-        stage = Stage.Import
+        stage = Stage.Split
         operation = viewModelScope.launch {
             try {
-                val lines = withContext(Dispatchers.Default) { splitText(source) }
+                val lines = withContext(Dispatchers.Default) { userLines(source,length) }
                 if (lines.isEmpty()) message = R.string.empty_text else {
                     parts = lines
-                    name = lines.first().text.take(48)
+                    if (samples == null) name = lines.first().text.take(48)
                     message = 0
                     progress = 100
                 }
+            } catch (_: IllegalArgumentException) {
+                message = R.string.too_many_lines
             } finally {
                 progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
@@ -215,80 +216,38 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun import(uri: Uri, audio: Boolean) {
-        if (busy) return
-        if (parts.isNotEmpty()) return
-        reset()
-        progress = 1
+        if (busy || parts.isNotEmpty()) return
         busy = true
+        progress = 1
+        message = 0
         stage = Stage.Import
         operation = viewModelScope.launch {
             try {
-                name = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val column = android.provider.OpenableColumns.DISPLAY_NAME
-                        app.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
-                            if (it.moveToFirst()) it.getString(0) else null
-                        }
-                    }.getOrNull() ?: if (audio) "Аудио" else "Текст"
-                }
                 if (audio) {
-                    val decoded = withContext(Dispatchers.IO) { decodeAudio(app, uri, ::report) }
-                    val (fallback, overview) = withContext(Dispatchers.Default) {
-                        byPauses(decoded) { report(85 + it * 14 / 100) } to recordingPeaks(decoded)
+                    val filename = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val key = android.provider.OpenableColumns.DISPLAY_NAME
+                            app.contentResolver.query(uri, arrayOf(key), null, null, null)?.use {
+                                if (it.moveToFirst()) it.getString(0) else null
+                            }
+                        }.getOrNull() ?: "Аудио"
                     }
+                    val decoded = withContext(Dispatchers.IO) { decodeAudio(app, uri, ::report) }
+                    val overview = withContext(Dispatchers.Default) { recordingPeaks(decoded, 2400) }
                     samples = decoded
                     peaks = overview
-                    parts = fallback
+                    name = filename
                 } else {
-                    val loaded = runInterruptible(Dispatchers.IO) {
+                    text = runInterruptible(Dispatchers.IO) {
                         checkNotNull(app.contentResolver.openInputStream(uri)).use(::readExerciseText)
                     }
-                    report(65)
-                    val split = withContext(Dispatchers.Default) { splitText(loaded) }
-                    text = loaded
-                    parts = split
-                    if (split.isEmpty()) message = R.string.empty_text
+                    if (text.isBlank()) message = R.string.empty_text
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (error: Exception) {
-                message = (error as? AudioFault)?.messageId ?: R.string.import_error
-            } finally {
-                progress = if (message == 0 && isActive) 100 else 0
-                stage = Stage.Edit
-                busy = false
-            }
-        }
-    }
-
-    fun recognize(reference: String = "") {
-        val audio = samples ?: return
-        if (busy) return
-        busy = true
-        progress = 1
-        stage = Stage.Recognize
-        message = 0
-        operation = viewModelScope.launch {
-            try {
-                val model = if (reference.isBlank()) withContext(Dispatchers.IO) { Whisper(app.assets, ::report) } else null
-                recognizer = model
-                val result = withContext(Dispatchers.Default) {
-                    val parts = model?.transcribe(audio, russian).orEmpty()
-                    alignRecording(audio, parts, reference)
-                }
-                if (result.isNotEmpty()) {
-                    parts = result
-                    transcribed = true
-                    index = 0
-                } else message = R.string.asr_error
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: LinkageError) {
-                message = R.string.asr_error
             } catch (_: Exception) {
-                message = R.string.asr_error
+                message = R.string.import_error
             } finally {
-                recognizer = null
                 progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
                 busy = false
@@ -296,22 +255,38 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun usePauses() {
-        val audio = samples ?: return
+    fun trim(i: Int, start: Int, end: Int) {
         if (busy) return
-        progress = 1
-        stage = Stage.Import
+        parts = trimLine(parts,i,start,end,duration)
+        index = i
+    }
+
+    var previewing by mutableStateOf(false)
+        private set
+    fun preview(route: Output, start: Int, end: Int) {
+        val audio = samples ?: return
+        if (busy || !RelayService.controller.reservePractice()) return
+        output = route
         busy = true
+        previewing = true
         message = 0
         operation = viewModelScope.launch {
+            val token = currentCoroutineContext()[Job]
             try {
-                parts = withContext(Dispatchers.Default) { byPauses(audio, ::report) }
-                transcribed = false
-                index = 0
+                val manager = app.getSystemService(AudioManager::class.java)
+                AudioFocus(manager) { if (token?.isActive == true) stop(R.string.focus_error) }.use {
+                    it.acquire()
+                    withContext(Dispatchers.IO) { playPart(manager,route,audio,start * SAMPLES_PER_MS,end * SAMPLES_PER_MS) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = (e as? AudioFault)?.messageId ?: R.string.audio_error
             } finally {
-                progress = if (message == 0 && isActive) 100 else 0
-                stage = Stage.Edit
+                previewing = false
+                output = null
                 busy = false
+                RelayService.controller.releasePractice()
             }
         }
     }
@@ -319,7 +294,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     fun stop(reason: Int = 0) {
         if (!busy) return
         if (message == 0) message = reason
-        recognizer?.stop()
         operation?.cancel()
     }
 

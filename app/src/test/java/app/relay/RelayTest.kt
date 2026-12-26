@@ -80,20 +80,16 @@ class RelayTest {
     }
 
     @Test fun splitKeepsPhrasesAndHonorsManualBoundary() {
-        assertEquals(listOf("Строка", "Другая.", "Ещё?"), splitText("Строка\n\nДругая. Ещё?").map { it.text })
+        assertEquals(listOf("Строка", "Другая. Ещё?"), userLines("Строка\n\nДругая. Ещё?").map { it.text })
         val split = splitPart(Fragment("две части", 100, 900), 300)
         assertEquals(listOf(Fragment("две", 100, 300), Fragment("части", 300, 900)), split)
         assertEquals(2, splitPart(Fragment("раз два"), 3).size)
-        assertTrue(splitText("слово ".repeat(100)).all { it.text.length <= 110 })
+        assertTrue(userLines("слово ".repeat(100)).size == 1)
     }
 
-    @Test fun pausesAndContinuousSound() {
-        val audio = ShortArray(PRACTICE_RATE * 3) { if (it / PRACTICE_RATE == 1) 0 else 3000 }
-        val chunks = byPauses(audio)
-        assertEquals(2, chunks.size)
-        assertTrue(chunks.first().end <= chunks.last().start)
-        assertEquals(3000, chunks.last().end)
-        assertEquals(1, byPauses(ShortArray(16000) { 600 }).size)
+    @Test fun noTextNeverCreatesAutomaticCuts() {
+        assertTrue(userLines("  ",3000).isEmpty())
+        assertEquals(1,userLines("Целая запись",3000).size)
     }
 
     @Test fun quietOrSingleTransientCannotAdvance() {

@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
             accent = AccentTone.entries.firstOrNull { it.name == lookPrefs.getString("accent", null) } ?: AccentTone.Ember,
             fast = lookPrefs.getBoolean("fast",true),
             scale = lookPrefs.getFloat("scale",1f),
-            snow = lookPrefs.getBoolean("snow", false),
+            snow = lookPrefs.getBoolean("snow", true),
             motion = lookPrefs.getBoolean("motion", true),
             blur = lookPrefs.getBoolean("blur", true),
         )
@@ -113,8 +113,7 @@ class MainActivity : ComponentActivity() {
         screen = when {
             RelayService.controller.current.active -> Page.Home
             savedInstanceState != null -> Page.valueOf(savedInstanceState.getString("page") ?: "Home")
-            missing != null -> Page.Welcome
-            selectedAddress == null -> Page.Devices
+            !lookPrefs.getBoolean("onboarded",false) -> Page.Welcome
             else -> Page.Home
         }
         returnTo = Page.valueOf(savedInstanceState?.getString("return") ?: "Home")
@@ -231,6 +230,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun navigate(to: Page) {
+        if (screen == Page.Welcome && to != Page.Welcome) {
+            lookPrefs.edit().putBoolean("onboarded",true).apply()
+            returnTo = Page.Home
+        }
         if (to == Page.Practice && RelayService.controller.current.active) return
         if (screen == Page.Practice && to != screen) practice.leaveScreen()
         if (to == Page.Devices || to == Page.Access) {

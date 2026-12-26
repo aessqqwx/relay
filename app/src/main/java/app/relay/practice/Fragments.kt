@@ -13,7 +13,6 @@ const val PRACTICE_RATE = 16000
 data class Fragment(val text: String, val start: Int = 0, val end: Int = 0, val newStanza: Boolean = false)
 
 internal const val MAX_TEXT = 50_000
-private val sentenceBoundary = Regex("(?<=[.!?…])\\s+")
 
 internal fun readExerciseText(stream: InputStream): String {
     // Fail on malformed UTF-8 rather than turning a corrupted file into spoken replacement symbols.
@@ -29,81 +28,6 @@ internal fun readExerciseText(stream: InputStream): String {
     if (text.length > MAX_TEXT) throw AudioFault(R.string.too_long)
     require('\u0000' !in text)
     return text
-}
-
-fun splitText(text: String): List<Fragment> {
-    val result = mutableListOf<Fragment>()
-    var stanza = false
-    for (line in text.replace('\u2028', '\n').replace('\u2029', '\n').lineSequence()) {
-        if (line.isBlank()) {
-            stanza = result.isNotEmpty()
-            continue
-        }
-        val sentences = line.trim().split(sentenceBoundary)
-        for (sentence in sentences) {
-            var start = 0
-            while (start < sentence.length) {
-                val limit = if (sentence.substring(start, minOf(start + 48, sentence.length)).contains(' ')) 48 else 110
-                val window = sentence.substring(start, minOf(start + limit, sentence.length))
-                val punctuation = window.indexOfLast { it in ",;:—" }
-                val split = when {
-                    punctuation >= 15 && window.length >= 34 && punctuation < window.length - 4 -> punctuation + 1
-                    start + window.length == sentence.length -> window.length
-                    punctuation > 15 -> punctuation + 1
-                    window.lastIndexOf(' ') > 0 -> window.lastIndexOf(' ')
-                    window.last().isHighSurrogate() -> window.length - 1
-                    else -> 110
-                }
-                val phrase = window.take(split).trim()
-                if (phrase.isNotEmpty()) {
-                    result.add(Fragment(phrase, newStanza = stanza))
-                    stanza = false
-                }
-                start += split
-                while (start < sentence.length && sentence[start].isWhitespace()) start++
-            }
-        }
-    }
-    return result
-}
-
-fun byPauses(samples: ShortArray, progress: (Int) -> Unit = {}): List<Fragment> {
-    val total = samples.size / SAMPLES_PER_MS
-    require(total > 0)
-    // 10 ms RMS windows tolerate clicks and low-level background audio.
-    val levels = IntArray((total + 9) / 10) { frame ->
-        val from = frame * 160
-        val to = minOf(from + 160, samples.size)
-        var energy = 0L
-        for (i in from until to) energy += samples[i].toLong() * samples[i]
-        if (frame % 600 == 0) progress(frame * 500 / total)
-        sqrt(energy.toDouble() / (to - from)).toInt()
-    }
-    val sorted = levels.sortedArray()
-    val noise = sorted[sorted.size / 10]
-    val voice = sorted[sorted.size * 9 / 10]
-    val threshold = minOf(noise * 2 + 60, voice / 4).coerceAtLeast(45)
-    val chunks = mutableListOf<Fragment>()
-    var start = 0
-    var silence = 0
-    var heard = false
-    for ((frame, level) in levels.withIndex()) {
-        val ms = frame * 10
-        if (frame % 600 == 0) progress(50 + frame * 490 / total)
-        if (level < threshold) {
-            silence += minOf(10, total - ms)
-        } else {
-            if (heard && silence >= 210 && ms - silence - start >= 450) {
-                val pad = minOf(120, silence / 2)
-                chunks.add(Fragment("", start, ms - silence + pad))
-                start = ms - pad
-            }
-            heard = true
-            silence = 0
-        }
-    }
-    val end = if (heard && silence >= 420) total - silence + 150 else total
-    return chunks + Fragment("", start, end)
 }
 
 // Manual line breaks override punctuation. Keep the original audio interval intact.

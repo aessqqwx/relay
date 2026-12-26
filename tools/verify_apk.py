@@ -7,7 +7,6 @@ import tempfile
 from zipfile import ZipFile
 
 apk = Path(sys.argv[1])
-full = '--live-only' not in sys.argv
 sdk = Path(os.environ["ANDROID_HOME"])
 tools = sdk / 'build-tools/35.0.0'
 llvm = sdk / 'ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf'
@@ -17,12 +16,9 @@ with ZipFile(apk) as source, tempfile.TemporaryDirectory() as work:
     assert source.testzip() is None
     libraries = [item for item in source.namelist() if item.endswith('.so')]
     assert 'lib/arm64-v8a/librelay_engine.so' in libraries
-    assert ('lib/arm64-v8a/librelay_speech.so' in libraries) == full
-    model = 'assets/ggml-base-q5_1.bin'
-    assert (model in source.namelist()) == full
-    if full:
-        assert source.getinfo(model).compress_type == 0
-        assert source.getinfo(model).file_size > 50_000_000
+    assert 'lib/arm64-v8a/librelay_speech.so' not in libraries
+    assert 'assets/ggml-base-q5_1.bin' not in source.namelist()
+    assert 'assets/lessons.txt' in source.namelist()
     for name in libraries:
         assert name.startswith('lib/arm64-v8a/')
         path = source.extract(name, work)

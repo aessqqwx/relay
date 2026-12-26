@@ -33,12 +33,6 @@ internal fun Options(values: List<String>, index: Int, select: (Int) -> Unit) {
 internal fun SchoolScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("school", 0) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Title("Учёба")
-        Options(listOf("Правила","Оценки","Расписание"), tab) { tab = it }
-        when (tab) {
-            0 -> {
                 val catalog by produceState<List<List<String>>>(emptyList()) {
                     value = withContext(Dispatchers.IO) {
                         context.assets.open("lessons.txt").bufferedReader().useLines { rows ->
@@ -46,15 +40,41 @@ internal fun SchoolScreen() {
                         }
                     }
                 }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Title("Учёба")
+        Options(listOf("Правила","Оценки","Расписание"), tab) { tab = it }
+        when (tab) {
+            0 -> {
                 var quarter by rememberSaveable { mutableIntStateOf(prefs.getInt("quarter",0)) }
                 var subject by rememberSaveable { mutableStateOf("") }
                 var custom by rememberSaveable { mutableStateOf("") }
-                Detail("9 класс   /   Четверть")
+                Detail("Справочник ОГЭ   /   Четверть")
                 Options(listOf("I","II","III","IV"),quarter) {
                     quarter = it
                     prefs.edit().putInt("quarter",it).apply()
                 }
-                Detail("Примерный порядок тем. Нажми на предмет, чтобы добавить формулу или правило.")
+                var query by rememberSaveable { mutableStateOf("") }
+                OutlinedTextField(query,{query=it.take(80)},singleLine=true,modifier=Modifier.fillMaxWidth(),
+                    placeholder={ Text("Поиск по всем четвертям") })
+                Detail(if(query.isBlank()) "Четверти примерные. Нажми на предмет для всех правил." else "Результаты за весь год")
+                if (query.isNotBlank()) {
+                    val results = remember(query,catalog) {
+                        catalog.flatMap { row -> (1..4).flatMap { q ->
+                            row[q].split('§').filter { it.contains(query.trim(),true) || row.first().contains(query.trim(),true) }
+                                .map { row.first()+"  ·  "+q+" четв." to it }
+                        }}
+                    }
+                    if (results.isEmpty()) Detail("Ничего не найдено")
+                    LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        items(results) { (title,rule) ->
+                            Detail(title,Accent)
+                            Text(rule)
+                            HorizontalDivider(color=Line)
+                        }
+                    }
+                    return@Column
+                }
                 var extra by remember { mutableStateOf(prefs.getStringSet("extra", emptySet()).orEmpty()) }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(catalog + extra.sorted().map { listOf(it,"","","","") }, key = { it.first() }) { row ->
@@ -67,8 +87,14 @@ internal fun SchoolScreen() {
                                     Text(row.first(), Modifier.weight(1f), color = Accent, fontWeight = FontWeight.Bold)
                                     Text(if (subject == row.first()) "−" else "+", color = Paper)
                                 }
-                                if (row[quarter+1].isNotBlank()) Text(row[quarter+1],color = Paper, fontSize = 15.sp)
+                                val rules = row[quarter+1].split('§')
+                                if (rules.first().isNotBlank()) Text(rules.first(),color = Paper, fontSize = 15.sp)
+                                if (subject != row.first() && rules.size>1) Detail("Ещё тем · ${rules.size-1}", Accent)
                                 if (subject == row.first()) {
+                                    for (rule in rules.drop(1)) {
+                                        HorizontalDivider(color=Line)
+                                        Text(rule,color=Paper,fontSize=15.sp)
+                                    }
                                     OutlinedTextField(note, {
                                         note = it.take(4000)
                                         prefs.edit().putString(key,note).apply()
@@ -89,32 +115,21 @@ internal fun SchoolScreen() {
                     }
                 }
             }
-            1 -> {
-                var scale by remember { mutableIntStateOf(prefs.getInt("scale",5)) }
-                var input by remember { mutableStateOf(prefs.getString("grades","").orEmpty()) }
-                Options(listOf("5 баллов","12 баллов"), if (scale == 5) 0 else 1) {
-                    scale = if (it == 0) 5 else 12
-                    prefs.edit().putInt("scale",scale).apply()
-                }
-                val scores = remember(input,scale) { grades(input,scale) }
-                Glass(Modifier.fillMaxWidth()) {
-                    Column {
-                        Detail("Средний балл   /   ${scores?.size ?: 0} оценок")
-                        Title(if (scores.isNullOrEmpty()) "—" else "%.2f".format(scores.average()))
-                    }
-                }
-                OutlinedTextField(input, {
-                    input = it.take(1500)
-                    prefs.edit().putString("grades",input).apply()
-                }, Modifier.fillMaxWidth(), label = { Text("Оценки через пробел или запятую") },maxLines = 5,isError = scores == null)
-                if (scores == null) Detail("Допустимы целые числа от 1 до $scale", Coral)
-                Secondary("Очистить",input.isNotEmpty()) { input = ""; prefs.edit().remove("grades").apply() }
-            }
-            else -> {
+            1 -> Marks(catalog.map { it.first() } + prefs.getStringSet("extra",emptySet()).orEmpty() +
+                timetable(prefs.getString("week","").orEmpty()).map { it.text.replaceFirst(Regex("""^\d{1,2}:\d{2}(?:[-–]\d{1,2}:\d{2})?\s+"""),"") }.distinct())
+            else -> Schedule()
+        }
+    }
+}
+
+@Composable
+internal fun Schedule() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("school", 0) }
                 val scope = rememberCoroutineScope()
                 var saved by remember { mutableStateOf(prefs.getString("week","").orEmpty()) }
                 var draft by remember { mutableStateOf(saved) }
-                var editing by remember { mutableStateOf(saved.isBlank()) }
+                var editing by remember { mutableStateOf(false) }
                 var error by remember { mutableStateOf(false) }
                 val picker = rememberLauncherForActivityResult(LocalDocument()) { uri ->
                     if (uri != null) scope.launch {
@@ -141,6 +156,22 @@ internal fun SchoolScreen() {
                 LaunchedEffect(draft) {
                     rows = withContext(Dispatchers.Default) { timetable(draft) }
                 }
+    var day by rememberSaveable { mutableIntStateOf(0) }
+    var slot by remember { mutableIntStateOf(0) }
+    if (slot > 0) {
+        var lesson by remember { mutableStateOf(rows.firstOrNull { it.day==day && it.number==slot }?.text.orEmpty()) }
+        AlertDialog(onDismissRequest={ slot=0 }, title={ Text("${days[day]}   /   Урок $slot") },
+            text={ OutlinedTextField(lesson,{lesson=it.take(100)},singleLine=true,label={Text("Время и предмет")},placeholder={Text("08:30 Алгебра")}) },
+            confirmButton={ TextButton({
+                val next=rows.filterNot { it.day==day && it.number==slot }.toMutableList()
+                if(lesson.isNotBlank()) next += Lesson(day,slot,lesson.trim())
+                saved=next.joinToString("\n") { "${days[it.day]};${it.number};${it.text.replace(';',' ')}" }
+                prefs.edit().putString("week",saved).apply()
+                draft=saved
+                slot=0
+            }) { Text(if(lesson.isBlank()) "Удалить" else "Сохранить") } },
+            dismissButton={TextButton({slot=0}) {Text("Отмена")}})
+    }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         if (editing) {
@@ -156,18 +187,28 @@ internal fun SchoolScreen() {
                                 prefs.edit().putString("week", saved).apply()
                                 editing = false
                             }
-                            if (saved.isNotBlank()) Secondary("Отмена") { draft = saved; editing = false }
-                        } else Secondary("Изменить расписание") { editing = true }
+                            Secondary("Отмена") { draft = saved; editing = false }
+                        } else Secondary("Импорт или вставка текста") { editing = true }
                     }
-                    for ((day, lessons) in rows.groupBy { it.day }) {
-                        item { Text(days[day], color = Accent, fontWeight = FontWeight.Bold) }
-                        items(lessons) { lesson ->
-                            Text("${lesson.number}.   ${lesson.text}", Modifier.padding(vertical = 5.dp))
-                            HorizontalDivider(color = Line)
+                    if (editing) {
+                        items(rows) { Detail("${days[it.day]} · ${it.number}   ${it.text}") }
+                    } else {
+                        item { Options(days,day) { day=it } }
+                        val today = rows.filter { it.day==day }
+                        if (today.isEmpty()) item {
+                            Glass(Modifier.fillMaxWidth()) {
+                                Column {
+                                    Text("Расписание пустое",fontWeight=FontWeight.Bold)
+                                    Detail("Нажми на свободное место и введи время и предмет.")
+                                }
+                            }
+                        }
+                        items(maxOf(8,today.maxOfOrNull { it.number } ?: 0)) { i ->
+                            val current=today.firstOrNull { it.number==i+1 }
+                            OutlinedButton({ slot=i+1 },Modifier.fillMaxWidth().heightIn(min=54.dp)) {
+                                Text("${i+1}    ${current?.text ?: "+   Свободно"}",Modifier.fillMaxWidth())
+                            }
                         }
                     }
                 }
-            }
-        }
-    }
 }

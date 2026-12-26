@@ -8,7 +8,15 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.animation.*
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +43,7 @@ enum class AccentTone(@StringRes val label: Int, val color: Color) {
 
 data class Appearance @JvmOverloads constructor(
     val accent: AccentTone = AccentTone.Ember,
-    val snow: Boolean = false,
+    val snow: Boolean = true,
     val motion: Boolean = true,
     val blur: Boolean = true,
     val fast: Boolean = true,
@@ -49,44 +57,78 @@ fun SettingsScreen(
     onPermissions: () -> Unit,
     onPrivacy: () -> Unit,
     onSource: () -> Unit,
+    setup: () -> Unit,
 ) = Body {
     Title(label(R.string.prefs_title))
-    Palette(appearance, onAppearance)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Default.Settings,null,Modifier.size(20.dp),tint = Accent)
-        Text("Отображение",fontWeight = FontWeight.Bold)
-    }
-    Glass(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Detail("Размер текста · ${(appearance.scale * 100).toInt()} %")
-            androidx.compose.material3.Slider(appearance.scale, { onAppearance(appearance.copy(scale = it)) },
-                valueRange = .9f..1.2f, steps = 5)
-            Setting("До 120 Гц", "Если поддерживает экран", appearance.fast) {
-                onAppearance(appearance.copy(fast = it))
-            }
-            Setting(label(R.string.prefs_motion), label(R.string.prefs_motion_hint), appearance.motion) {
-                onAppearance(appearance.copy(motion = it))
-            }
-            Setting(label(R.string.prefs_blur), label(R.string.prefs_blur_hint), appearance.blur) {
-                onAppearance(appearance.copy(blur = it))
-            }
-            Setting(label(R.string.prefs_snow), label(R.string.prefs_snow_hint), appearance.snow) {
-                onAppearance(appearance.copy(snow = it))
+    var search by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf("") }
+    OutlinedTextField(search,{ search=it },Modifier.fillMaxWidth(),singleLine=true,
+        leadingIcon={ Icon(Icons.Default.Search,null) },placeholder={ Text("Поиск в настройках") },
+        shape=RoundedCornerShape(24.dp))
+    val entries = listOf(
+        Triple("Начальная настройка","Класс, четверть и расписание",Icons.Default.DateRange),
+        Triple("Внешний вид","Цвет, размер текста, снег и размытие",Icons.Default.Edit),
+        Triple("Производительность","Анимации и частота экрана до 120 Гц",Icons.Default.Settings),
+        Triple("Разрешения","Bluetooth, микрофон, уведомления",Icons.Default.Lock),
+        Triple("Конфиденциальность","Файлы и данные на устройстве",Icons.Default.Info),
+        Triple("Исходный код","GitHub · Relay ${BuildConfig.VERSION_NAME}",Icons.Default.Share)
+    )
+    val matches=entries.indices.filter { (entries[it].first+" "+entries[it].second).contains(search.trim(),true) }
+    if (matches.isEmpty()) Detail("Такой настройки нет")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (i in matches) {
+            val (title,subtitle,icon)=entries[i]
+            val opened = expanded == title
+            val top = if (i == matches.first() || i == 3) 26.dp else 6.dp
+            val bottom = if (i == matches.last() || i == 2) 26.dp else 6.dp
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top,top,bottom,bottom)).background(Plate)) {
+                Row(Modifier.fillMaxWidth().clickable {
+                    when(i) {
+                        0 -> setup()
+                        3 -> onPermissions()
+                        4 -> onPrivacy()
+                        5 -> onSource()
+                        else -> expanded = if (opened) "" else title
+                    }
+                }.padding(16.dp),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(36.dp).background(Accent.copy(alpha = if (opened) .22f else .09f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        Icon(icon, null, Modifier.size(20.dp), tint = Accent)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(title,fontWeight=FontWeight.Bold)
+                        Text(subtitle,color=Faint,fontSize=13.sp,lineHeight=18.sp)
+                    }
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.rotate(if(opened)90f else 0f),tint=Faint)
+                }
+                AnimatedVisibility(opened,enter=if(appearance.motion) expandVertically()+fadeIn() else EnterTransition.None,
+                    exit=if(appearance.motion) shrinkVertically()+fadeOut() else ExitTransition.None) {
+                    Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                        if(i==1) {
+                            Palette(appearance,onAppearance, preview = true)
+                            Detail("Размер текста · ${(appearance.scale * 100).toInt()} %")
+                            Slider(appearance.scale,{ onAppearance(appearance.copy(scale=it)) },valueRange=.9f..1.2f,steps=5)
+                            Setting("Снег","Анимация на фоне",appearance.snow) {
+                                onAppearance(appearance.copy(snow=it,motion=it || appearance.motion))
+                            }
+                            Setting("Градиент и размытие","Мягкое свечение панелей",appearance.blur) {
+                                onAppearance(appearance.copy(blur=it))
+                            }
+                        } else if (i==2) {
+                            Setting("До 120 Гц","Если поддерживает экран",appearance.fast) {
+                                onAppearance(appearance.copy(fast=it))
+                            }
+                            Setting("Анимации","Переходы и движение снега",appearance.motion) {
+                                onAppearance(appearance.copy(motion=it))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
     Secondary("Сбросить оформление") { onAppearance(Appearance()) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Default.Lock,null,Modifier.size(20.dp),tint = Accent)
-        Text("Данные и доступ",fontWeight = FontWeight.Bold)
-    }
-    HorizontalDivider(color = Line)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Entry(label(R.string.prefs_permissions), label(R.string.prefs_access_hint), click = onPermissions)
-        Entry(label(R.string.prefs_privacy), label(R.string.prefs_privacy_hint), click = onPrivacy)
-        Entry(label(R.string.prefs_source), label(R.string.prefs_version, BuildConfig.VERSION_NAME,
-            BuildConfig.BUILD_TYPE, BuildConfig.VERSION_CODE), click = onSource)
-    }
 }
 
 @Composable
@@ -134,7 +176,7 @@ fun PermissionsScreen(
 }
 
 @Composable
-internal fun Palette(appearance: Appearance, onAppearance: (Appearance) -> Unit) {
+internal fun Palette(appearance: Appearance, onAppearance: (Appearance) -> Unit, preview: Boolean = false) {
     Detail(label(R.string.prefs_accent))
     Row(Modifier.fillMaxWidth().background(Plate, RoundedCornerShape(18.dp))
         .padding(4.dp).selectableGroup()) {
@@ -148,7 +190,20 @@ internal fun Palette(appearance: Appearance, onAppearance: (Appearance) -> Unit)
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(Modifier.size(22.dp).background(tone.color, CircleShape), contentAlignment = Alignment.Center) {
+                if (preview) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp)
+                        .background(Ink, RoundedCornerShape(12.dp)).padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.fillMaxWidth(.65f).height(5.dp).background(tone.color, CircleShape))
+                        Box(Modifier.fillMaxWidth(.85f).height(3.dp).background(Faint, CircleShape))
+                        Row(Modifier.fillMaxWidth().background(tone.color.copy(.16f), CircleShape).padding(3.dp),
+                            horizontalArrangement = Arrangement.End) {
+                            Box(Modifier.size(18.dp).background(tone.color, CircleShape), contentAlignment = Alignment.Center) {
+                                if (active) Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = Ink)
+                            }
+                        }
+                    }
+                } else Box(Modifier.size(22.dp).background(tone.color, CircleShape), contentAlignment = Alignment.Center) {
                     if (active) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = Ink)
                 }
                 Text(label(tone.label), fontSize = 14.sp, fontWeight = FontWeight.Medium)

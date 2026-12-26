@@ -82,29 +82,32 @@ fun RelayApp(
                         Column(Modifier.widthIn(max = 540.dp).fillMaxSize()) {
                             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 54.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                if (page in listOf(Page.Access, Page.Devices, Page.Permissions, Page.Privacy)) BackButton(back)
+                                if (page in listOf(Page.Access, Page.Devices, Page.Permissions, Page.Privacy, Page.Settings)) BackButton(back)
                                 else Icon(painterResource(R.drawable.signal), null, Modifier.padding(6.dp).size(27.dp), tint = Accent)
                                 Text("Relay", fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp, fontSize = 23.sp)
                                 Spacer(Modifier.weight(1f))
+                                if (page in listOf(Page.Home,Page.Practice,Page.School))
+                                    IconButton({ navigate(Page.Settings) }) {
+                                        Icon(Icons.Default.Settings, label(R.string.prefs_title), tint = Paper)
+                                    }
                             }
                             AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
-                                if (appearance.motion) (fadeIn(tween(240)) + scaleIn(tween(255), initialScale = .965f))
-                                    .togetherWith(fadeOut(tween(140)))
+                                if (appearance.motion) {
+                                    val settings = targetState == Page.Settings || initialState == Page.Settings
+                                    val sign = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                    val enter = if (settings) slideInVertically(tween(240)) { -it/6 } else slideInHorizontally(tween(225)) { sign*it/6 }
+                                    val exit = if (settings) slideOutVertically(tween(160)) { -it/8 } else slideOutHorizontally(tween(160)) { -sign*it/8 }
+                                    (enter + fadeIn(tween(190))).togetherWith(exit + fadeOut(tween(150)))
+                                }
                                 else EnterTransition.None togetherWith ExitTransition.None
                             }, label = "page") { visible ->
                                 when (visible) {
-                                    Page.Welcome -> Body {
-                                        Glass(Modifier.fillMaxWidth()) {
-                                            GlyphField(Modifier.fillMaxWidth().height(158.dp))
-                                        }
-                                        Title(label(R.string.setupTitle))
-                                        Detail(label(R.string.setupIntro))
-                                        Palette(appearance,onAppearance)
-                                        Primary(label(R.string.setupStart)) { navigate(Page.Access) }
+                                    Page.Welcome -> Welcome(appearance,onAppearance) { allow ->
+                                        navigate(if (allow && step != null) Page.Access else Page.Home)
                                     }
                                     Page.School -> SchoolScreen()
                                     Page.Settings -> SettingsScreen(
-                                        appearance, onAppearance, { navigate(Page.Permissions) }, { navigate(Page.Privacy) }, source,
+                                        appearance, onAppearance, { navigate(Page.Permissions) }, { navigate(Page.Privacy) }, source, { navigate(Page.Welcome) },
                                     )
                                     Page.Permissions -> PermissionsScreen(bluetoothAllowed, micAllowed, noticesAllowed, systemSettings)
                                     Page.Privacy -> PrivacyScreen(systemSettings)
@@ -123,13 +126,20 @@ fun RelayApp(
                                             Phase.Starting -> R.string.starting
                                             Phase.Stopping -> R.string.stopping
                                             Phase.Reconnecting -> R.string.reconnecting
-                                            else -> if (ready) R.string.connected else R.string.standby
+                                            else -> when {
+                                                selected != null -> R.string.standby
+                                                !bluetoothAllowed -> R.string.bluetooth_access
+                                                !devices.enabled -> R.string.bt_disabled
+                                                else -> R.string.need_headset
+                                            }
                                         }
                                         Glass(Modifier.fillMaxWidth()) {
                                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Title(label(title))
-                                                GlyphField(Modifier.fillMaxWidth().height(112.dp))
-                                                LevelMeter(session.meter?.peak ?: 0, phase == Phase.Running)
+                                                if (phase == Phase.Running) {
+                                                    GlyphField(Modifier.fillMaxWidth().height(96.dp))
+                                                    LevelMeter(session.meter?.peak ?: 0,true)
+                                                } else IdleMic()
                                             }
                                         }
                                         if (phase == Phase.Running) {
@@ -154,7 +164,8 @@ fun RelayApp(
                                             !ready -> R.string.choose
                                             else -> R.string.start
                                         }
-                                        Primary(label(action), phase != Phase.Stopping && (active || !practice.busy), active) { toggle(false) }
+                                        if (!active && bluetoothAllowed && !devices.enabled) Primary(label(R.string.bt_settings),click=bluetooth)
+                                        else Primary(label(action), phase != Phase.Stopping && (active || !practice.busy), active) { toggle(false) }
                                         if (!active && ready) Secondary(label(R.string.check), !practice.busy) { toggle(true) }
                                         if (phase == Phase.Reconnecting) Secondary(label(R.string.bt_settings), click = bluetooth)
                                         if (test && active) session.meter?.let {
@@ -181,7 +192,7 @@ fun RelayApp(
                                     Page.Back -> Unit
                                 }
                             }
-                            if (page in listOf(Page.Welcome, Page.Home, Page.Practice, Page.School, Page.Settings)) {
+                            if (page in listOf(Page.Home, Page.Practice, Page.School)) {
                                 if (page != Page.Practice && practice.background) {
                                     Surface(onClick = { navigate(Page.Practice) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                         shape = RoundedCornerShape(24.dp), color = Plate) {
@@ -208,8 +219,7 @@ private fun RelayNav(motion: Boolean, page: Page, practiceReady: Boolean, naviga
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val tabs = listOf(Triple(Page.Home, R.string.live, Icons.Default.Home),
                 Triple(Page.Practice, R.string.practice, Icons.Default.PlayArrow),
-                Triple(Page.School, R.string.school, Icons.Default.DateRange),
-                Triple(Page.Settings, R.string.prefs_title, Icons.Default.Settings))
+                Triple(Page.School, R.string.school, Icons.Default.DateRange))
             for ((target, title, icon) in tabs) {
                 if (target == Page.Practice && !BuildConfig.PRACTICE) continue
                 val selected = page == target || page == Page.Welcome && target == Page.Home

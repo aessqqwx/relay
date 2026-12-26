@@ -63,3 +63,15 @@ internal fun grades(input: String, scale: Int): List<Int>? {
         it.toIntOrNull()?.takeIf { grade -> grade in 1..scale } ?: return null
     }
 }
+
+internal data class Mark(val grade: Int, val weight: Int)
+internal fun average(marks: List<Mark>): Double? =
+    if (marks.isEmpty()) null else marks.sumOf { it.grade * it.weight }.toDouble() / marks.sumOf { it.weight }
+
+internal fun need(marks: List<Mark>, goal: Double, scale: Int, weight: Int): Int? {
+    val deficit = goal * marks.sumOf { it.weight } - marks.sumOf { it.grade * it.weight }
+    if (marks.isEmpty()) return 1
+    if (deficit <= 0.000001) return 0
+    if (goal >= scale) return null
+    return kotlin.math.ceil(deficit / ((scale - goal) * weight) - 1e-8).toInt()
+}

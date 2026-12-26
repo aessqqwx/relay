@@ -15,8 +15,8 @@ android {
         applicationId = "app.relay"
         minSdk = 31
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.4.0"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "PRACTICE", (!liveOnly).toString())
     }
@@ -37,30 +37,25 @@ kotlin {
 
 abstract class RelayNative : DefaultTask() {
     @get:OutputDirectory abstract val libs: DirectoryProperty
-    @get:OutputDirectory abstract val assets: DirectoryProperty
 }
 
 androidComponents.onVariants { variant ->
     val name = variant.name
     val sdk = androidComponents.sdkComponents.sdkDirectory
     val rust = rootProject.file("native")
-    val speech = rootProject.file("speech")
     val buildRoot = layout.buildDirectory
     val kind = if (liveOnly) "live" else "full"
     val nativeBuild = tasks.register<RelayNative>("buildRelay" + name.replaceFirstChar { it.uppercase() }) {
         inputs.dir(rust.resolve("src"))
         inputs.files(rust.resolve("Cargo.lock"), rust.resolve("Cargo.toml"), rust.resolve("rust-toolchain.toml"))
-        inputs.dir(speech)
         inputs.property("liveOnly", liveOnly)
-        libs.set(buildRoot.dir("generated/relay/$kind/$name"))
-        assets.set(buildRoot.dir(if (liveOnly) "live/$name/assets" else "speech/$name/assets"))
+        libs.set(buildRoot.dir("generated/relay14/$kind/$name"))
         doLast {
             val sdkDir = sdk.get().asFile
             val ndkBin = sdkDir.resolve("ndk/28.0.13004108/toolchains/llvm/prebuilt/linux-x86_64/bin")
             val target = "aarch64-linux-android"
             val output = libs.get().asFile.resolve("arm64-v8a")
             output.mkdirs()
-            assets.get().asFile.mkdirs()
             project.exec {
                 workingDir(rust)
                 environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", ndkBin.resolve("aarch64-linux-android31-clang"))
@@ -69,21 +64,9 @@ androidComponents.onVariants { variant ->
                 if (name == "release") args("--release")
             }
             rust.resolve("target/$target/$name/librelay_engine.so").copyTo(output.resolve("librelay_engine.so"), overwrite = true)
-            if (!liveOnly) {
-                project.exec {
-                    commandLine("python3", speech.resolve("build.py"), sdkDir,
-                        buildRoot.get().asFile.resolve("speech/$name"), output, assets.get().asFile)
-                }
-            } else {
-                output.resolve("librelay_speech.so").delete()
-                listOf("ggml-base-q5_1.bin", "whisper.cpp-LICENSE.txt", "Whisper-LICENSE.txt").forEach {
-                    assets.get().asFile.resolve(it).delete()
-                }
-            }
         }
     }
     variant.sources.jniLibs?.addGeneratedSourceDirectory(nativeBuild, RelayNative::libs)
-    variant.sources.assets?.addGeneratedSourceDirectory(nativeBuild, RelayNative::assets)
 }
 
 dependencies {

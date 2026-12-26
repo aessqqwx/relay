@@ -11,10 +11,10 @@ import java.nio.charset.MalformedInputException
 class PracticeTest {
     @Test fun verseSeparatorsAndContinuousPhrases() {
         val lines = listOf("Одна строка", "Ещё одна", "Третья строка", "Четвёртая")
-        assertEquals(lines, splitText(lines.joinToString("\u2028")).map { it.text })
+        assertEquals(lines, userLines(lines.joinToString("\u2028")).map { it.text })
         val plain = "длинная строка без знаков ".repeat(9).trim()
-        val parts = splitText(plain)
-        assertTrue(parts.size > 2)
+        val parts = userLines(plain)
+        assertEquals(1,parts.size)
         assertEquals(plain, parts.joinToString(" ") { it.text })
     }
 
@@ -28,22 +28,16 @@ class PracticeTest {
         assertTrue(markedLines(Fragment("", 1, 2), "а\nб").isEmpty())
     }
 
-    @Test fun quietBackgroundAllowsShortVerseBreaks() {
-        val samples = ShortArray(PRACTICE_RATE * 4) {
-            if (it % PRACTICE_RATE < 12000) 6000 else 520
-        }
-        val progress = mutableListOf<Int>()
-        val lines = byPauses(samples) { progress.add(it) }
-        assertEquals(4, lines.size)
-        assertTrue(lines.zipWithNext().all { (a, b) -> a.end <= b.start })
-        assertEquals(progress.sorted(), progress)
+    @Test fun titleNeverDisappearsAndLinesAreExplicit() {
+        val lines = userLines("Заголовок\nСтрока. Не делить!\nКонец", 9000)
+        assertEquals(3,lines.size)
+        assertEquals("Заголовок",lines.first().text)
+        assertEquals("Строка. Не делить!",lines[1].text)
     }
 
-    @Test fun recordingWaitsAfterEachLineAndTrimsFinalSilence() = runBlocking {
-        val audio = ShortArray(PRACTICE_RATE * 4) { if (it / PRACTICE_RATE % 2 == 0) 3000 else 0 }
-        val lines = byPauses(audio)
-        assertEquals(2, lines.size)
-        assertEquals(3150, lines.last().end)
+    @Test fun recordingWaitsAfterEachLine() = runBlocking {
+        val lines = userLines("Первая\nВторая",4000)
+        assertEquals(4000, lines.last().end)
         val played = mutableListOf<Int>()
         val actions = Channel<Boolean>()
         val player = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -136,13 +130,13 @@ class PracticeTest {
     }
 
     @Test fun blankLinesMarkStanzasWithoutAddingEmptyAudio() {
-        val poem = splitText("  \nПервая строка\r\nВторая строка\n \n\nТретья строка. Дальше?\n")
-        assertEquals(listOf(false, false, true, false), poem.map { it.newStanza })
+        val poem = userLines("  \nПервая строка\r\nВторая строка\n \n\nТретья строка. Дальше?\n")
+        assertEquals(listOf(false, false, true), poem.map { it.newStanza })
         assertTrue(poem.none { it.text.isBlank() })
         assertEquals(listOf(true, false), splitPart(poem[2], 6).map { it.newStanza })
         val line = "а".repeat(109) + "📖" + "я".repeat(100)
-        assertEquals(line, splitText(line).joinToString("") { it.text })
-        assertTrue(splitText(line).none { it.text.last().isHighSurrogate() })
+        assertEquals(line, userLines(line).joinToString("") { it.text })
+        assertTrue(userLines(line).none { it.text.last().isHighSurrogate() })
     }
 
     @Test fun readTextAcceptsBomAndRejectsOversizeOrBrokenFiles() {

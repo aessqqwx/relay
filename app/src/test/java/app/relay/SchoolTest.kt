@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SchoolTest {
+    @Test fun weightedScores() {
+        val scores = listOf(Mark(4,1),Mark(5,3))
+        assertEquals(4.75,average(scores)!!,0.0001)
+        assertEquals(1,need(scores,4.8,5,1))
+        assertNull(need(scores,5.0,5,1))
+        assertEquals(0,need(scores,4.5,5,1))
+    }
+
     @Test fun gradeBoundaries() {
         assertEquals(4.5, grades("4, 5;4 5",5)!!.average(),0.001)
         assertNull(grades("6",5))
@@ -25,18 +33,15 @@ class SchoolTest {
         assertTrue(timetable("чужой документ").isEmpty())
     }
 
-    @Test fun titleDoesNotIncludeLongSilence() {
-        val audio = ShortArray(PRACTICE_RATE * 12) { if (it / PRACTICE_RATE in 1..9) 0 else 6000 }
-        val lines = alignRecording(audio,listOf(Fragment("Название",0,10000),Fragment("Первая строка",10000,12000)), "")
-        assertTrue(lines.first().end in 1000..1300)
-        val marked = alignRecording(audio,emptyList(),"Название\nПервая строка")
-        assertEquals(2,marked.size)
-        assertTrue(marked.first().end < marked.last().start)
-    }
-
-    @Test fun alignmentKeepsOrderWithoutSilence() {
-        val lines = alignRecording(ShortArray(160000){1200},emptyList(),"А\nБ\nВ\nГ")
-        assertEquals(4,lines.size)
-        assertTrue(lines.zipWithNext().all { (a,b) -> a.end <= b.start && a.end > a.start })
+    @Test fun manualLinesAndBoundaries() {
+        val lines = userLines("Название\n\nСтрока. Ещё фраза!\nФинал", 13000)
+        assertEquals(3,lines.size)
+        assertTrue(lines[1].newStanza)
+        assertEquals(13000,lines.last().end)
+        val edited = trimLine(lines,1,1000,11000,13000)
+        assertEquals(1000,edited.first().end)
+        assertEquals(11000,edited.last().start)
+        assertTrue(edited.zipWithNext().all { (a,b) -> a.end == b.start })
+        assertTrue(runCatching { userLines("a\nb",150) }.isFailure)
     }
 }
