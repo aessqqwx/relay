@@ -39,3 +39,18 @@ internal suspend fun awaitReply(
         }
     }
 }
+
+// A reply belongs to exactly one fragment, including the final one.
+internal suspend fun playSequence(
+    first: Int,
+    last: Int,
+    play: suspend (Int) -> Unit,
+    awaitReplay: suspend () -> Boolean,
+) {
+    for (position in first..last) {
+        do {
+            currentCoroutineContext().ensureActive()
+            play(position)
+        } while (awaitReplay())
+    }
+}

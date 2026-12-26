@@ -34,6 +34,11 @@ class MainActivity : ComponentActivity() {
     private val selection by lazy { Selection(this) }
     private val practice: Practice by viewModels()
     private val main = Handler(Looper.getMainLooper())
+    private val lookPrefs by lazy { getSharedPreferences("appearance", MODE_PRIVATE) }
+    private var look by mutableStateOf(Appearance())
+    private var bluetoothAllowed by mutableStateOf(false)
+    private var micAllowed by mutableStateOf(false)
+    private var noticesAllowed by mutableStateOf(false)
     private var devices by mutableStateOf(Devices())
     private var output by mutableStateOf<Output?>(null)
     private var selectedAddress by mutableStateOf<String?>(null)
@@ -94,6 +99,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
+        look = Appearance(
+            accent = AccentTone.entries.firstOrNull { it.name == lookPrefs.getString("accent", null) } ?: AccentTone.Sage,
+            snow = lookPrefs.getBoolean("snow", false),
+            motion = lookPrefs.getBoolean("motion", true),
+            blur = lookPrefs.getBoolean("blur", true),
+        )
         classroom = selection.classroom
         selectedAddress = selection.address
         checkAccess()
@@ -120,6 +131,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by RelayService.controller.state.collectAsStateWithLifecycle()
             RelayApp(
+                appearance = look, onAppearance = ::saveAppearance,
+                bluetoothAllowed = bluetoothAllowed, micAllowed = micAllowed, noticesAllowed = noticesAllowed,
+                systemSettings = ::applicationSettings,
+                source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aessqqwx/relay"))) },
                 page = screen, navigate = ::navigate, step = missing, denied = denied,
                 practiceAccess = returnTo == Page.Practice,
                 request = ::ask, settings = ::appSettings,
@@ -187,7 +202,14 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun saveAppearance(value: Appearance) {
+        look = value
+        lookPrefs.edit().putString("accent", value.accent.name).putBoolean("snow", value.snow)
+            .putBoolean("motion", value.motion).putBoolean("blur", value.blur).apply()
+    }
+
     private fun navigate(to: Page) {
+        if (to == Page.Practice && RelayService.controller.current.active) return
         if (screen == Page.Practice && to != screen) practice.stop()
         if (to == Page.Devices || to == Page.Access) {
             if (screen == Page.Home || screen == Page.Practice) returnTo = screen
@@ -202,7 +224,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun checkAccess() {
-        if (!allowed(Manifest.permission.RECORD_AUDIO)) practice.automatic = false
+        bluetoothAllowed = allowed(Manifest.permission.BLUETOOTH_CONNECT)
+        micAllowed = allowed(Manifest.permission.RECORD_AUDIO)
+        noticesAllowed = notificationsReady()
+        if (!micAllowed) practice.automatic = false
         missing = when {
             !allowed(Manifest.permission.BLUETOOTH_CONNECT) -> PermissionStep.Bluetooth
             !allowed(Manifest.permission.RECORD_AUDIO) -> PermissionStep.Microphone
@@ -284,7 +309,11 @@ class MainActivity : ComponentActivity() {
     private fun appSettings() {
         if (missing == PermissionStep.Settings) {
             open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-        } else open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } else applicationSettings()
+    }
+
+    private fun applicationSettings() {
+        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
 
     private fun open(intent: Intent) {

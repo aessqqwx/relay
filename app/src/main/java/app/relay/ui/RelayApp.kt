@@ -6,6 +6,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,7 +37,7 @@ import app.relay.session.*
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-enum class Page { Welcome, Access, Devices, Home, Practice, Back }
+enum class Page { Welcome, Access, Devices, Home, Practice, Settings, Permissions, Privacy, Back }
 enum class PermissionStep(val permission: String?, val title: Int, val hint: Int) {
     Bluetooth(Manifest.permission.BLUETOOTH_CONNECT, R.string.nearby, R.string.nearby_info),
     Microphone(Manifest.permission.RECORD_AUDIO, R.string.mic, R.string.mic_info),
@@ -40,6 +47,9 @@ enum class PermissionStep(val permission: String?, val title: Int, val hint: Int
 
 @Composable
 fun RelayApp(
+    appearance: Appearance, onAppearance: (Appearance) -> Unit,
+    bluetoothAllowed: Boolean, micAllowed: Boolean, noticesAllowed: Boolean,
+    systemSettings: () -> Unit, source: () -> Unit,
     page: Page, navigate: (Page) -> Unit, step: PermissionStep?, denied: Boolean, practiceAccess: Boolean,
     request: () -> Unit, settings: () -> Unit, devices: Devices, selectedAddress: String?,
     selected: Output?, pick: (String?, Output?) -> Unit, bluetooth: () -> Unit,
@@ -49,108 +59,153 @@ fun RelayApp(
     chat: () -> Unit, practice: Practice, auto: (Boolean) -> Unit, file: (Boolean) -> Unit,
 ) {
     val back = {
-        if (page == Page.Practice) navigate(Page.Home) else navigate(Page.Back)
+        when (page) {
+            Page.Settings, Page.Practice -> navigate(Page.Home)
+            Page.Privacy, Page.Permissions -> navigate(Page.Settings)
+            else -> navigate(Page.Back)
+        }
     }
     BackHandler(enabled = page != Page.Home && page != Page.Welcome, onBack = back)
-    MaterialTheme(colorScheme = RelayColors) {
-        Surface(color = Ink, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
-            Box(Modifier.safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 540.dp).fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 62.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (page == Page.Access || page == Page.Devices) BackButton(back)
-                        else Icon(painterResource(R.drawable.signal), null, Modifier.padding(6.dp).size(27.dp), tint = Accent)
-                        Text("Relay", fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp, fontSize = 23.sp)
-                        Spacer(Modifier.weight(1f))
-                        if (BuildConfig.PRACTICE && page in listOf(Page.Home, Page.Practice)) {
-                            val inPractice = page == Page.Practice
-                            TextButton(onClick = { navigate(if (inPractice) Page.Home else Page.Practice) },
-                                enabled = !session.active) {
-                                Text(label(if (inPractice) R.string.live else R.string.practice), fontSize = 16.sp)
-                            }
-                        }
-                    }
-                    AnimatedContent(page, transitionSpec = {
-                        (fadeIn(tween(190)) + slideInHorizontally(tween(210)) { it / 22 })
-                            .togetherWith(fadeOut(tween(120)))
-                    }, label = "page") { visible ->
-                        when (visible) {
-                            Page.Welcome -> Body {
-                                Spacer(Modifier.weight(0.35f))
-                                VoicePath(Modifier.fillMaxWidth().aspectRatio(1.25f))
-                                Title(label(R.string.setupTitle))
-                                Detail(label(R.string.setupIntro))
+    CompositionLocalProvider(LocalGlassEnabled provides appearance.blur) {
+        MaterialTheme(typography = relayType, colorScheme = relayColors(appearance.accent.color)) {
+            Surface(color = Ink, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
+                Reveal(appearance.motion, appearance.blur) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
+                        if (appearance.snow && appearance.motion) Snow(Modifier.fillMaxSize())
+                        Column(Modifier.widthIn(max = 540.dp).fillMaxSize()) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).heightIn(min = 54.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                if (page in listOf(Page.Access, Page.Devices, Page.Permissions, Page.Privacy)) BackButton(back)
+                                else Icon(painterResource(R.drawable.signal), null, Modifier.padding(6.dp).size(27.dp), tint = Accent)
+                                Text("Relay", fontWeight = FontWeight.Black, letterSpacing = (-0.8).sp, fontSize = 23.sp)
                                 Spacer(Modifier.weight(1f))
-                                Primary(label(R.string.setupStart)) { navigate(Page.Access) }
-                                if (BuildConfig.PRACTICE) Secondary(label(R.string.practice)) { navigate(Page.Practice) }
                             }
-                            Page.Access -> step?.let {
-                                PermissionPage(it, denied, practiceAccess, request, settings, back)
-                            }
-                            Page.Devices -> DeviceList(devices, selected, selectedAddress, pick, bluetooth)
-                            Page.Practice -> PracticeScreen(practice, selected, { navigate(Page.Devices) }, auto, file)
-                            Page.Home -> Body {
-                                val active = session.active
-                                val phase = session.phase
-                                val headset = session.route ?: selected
-                                val ready = selected != null && step == null
-                                val title = when (phase) {
-                                    Phase.Running -> if (test) R.string.check_title else R.string.running
-                                    Phase.Starting -> R.string.starting
-                                    Phase.Stopping -> R.string.stopping
-                                    Phase.Reconnecting -> R.string.reconnecting
-                                    else -> if (ready) R.string.connected else R.string.standby
-                                }
-                                Title(label(title))
-                                if (phase == Phase.Running) {
-                                    Detail(label(R.string.live_info, headset?.name.orEmpty()), Accent)
-                                    Duration(session.startedAt)
-                                } else if (phase == Phase.Reconnecting) {
-                                    Detail(label(R.string.wait_info, headset?.name.orEmpty()))
-                                } else if (!active && step != null) {
-                                    Detail(label(R.string.denied_live))
-                                }
-                                if (session.error != 0) Detail(label(session.error), Coral)
-                                if (!active) {
-                                    Entry(headset?.name ?: label(R.string.choose),
-                                        headset?.let { label(R.string.audio_route, profile(it), it.id) }
-                                            ?: label(R.string.check_connection), headset != null) { navigate(Page.Devices) }
-                                }
-                                if (test && active) Detail(label(R.string.check_info))
-                                if (active || ready) LevelMeter(session.meter?.peak ?: 0, phase == Phase.Running)
-                                val action = when {
-                                    active && test -> R.string.check_end
-                                    active -> R.string.stop
-                                    step != null -> R.string.setup
-                                    !ready -> R.string.choose
-                                    else -> R.string.start
-                                }
-                                Primary(label(action), phase != Phase.Stopping && (active || !practice.busy), active) { toggle(false) }
-                                if (!active && ready) Secondary(label(R.string.check), !practice.busy) { toggle(true) }
-                                if (phase == Phase.Reconnecting) Secondary(label(R.string.bt_settings), click = bluetooth)
-                                if (test && active) session.meter?.let {
-                                    Detail(label(R.string.stats, it.routeMillis, it.dropped, it.underruns))
-                                    if (it.p95Micros > 0) Detail(label(R.string.dsp95, it.p95Micros))
-                                }
-                                HorizontalDivider(color = Line)
-                                Setting(label(R.string.classroom), label(R.string.class_hint), classroom, setClass)
-                                if (classroom) Detail(label(R.string.speech_tip))
-                                if (maxVolume > minVolume) {
-                                    val titleVolume = label(R.string.volume)
-                                    Row {
-                                        Text(titleVolume, fontSize = 18.sp, modifier = Modifier.weight(1f))
-                                        Detail(label(R.string.percent, (volume - minVolume) * 100 / (maxVolume - minVolume)))
+                            AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
+                                if (appearance.motion) (fadeIn(tween(240)) + scaleIn(tween(255), initialScale = .965f))
+                                    .togetherWith(fadeOut(tween(140)))
+                                else EnterTransition.None togetherWith ExitTransition.None
+                            }, label = "page") { visible ->
+                                when (visible) {
+                                    Page.Welcome -> Body {
+                                        Glass(Modifier.fillMaxWidth()) {
+                                            GlyphField(Modifier.fillMaxWidth().height(288.dp))
+                                        }
+                                        Title(label(R.string.setupTitle))
+                                        Detail(label(R.string.setupIntro))
+                                        Primary(label(R.string.setupStart)) { navigate(Page.Access) }
                                     }
-                                    Slider(volume.toFloat(), { setVolume(it.roundToInt()) },
-                                        modifier = Modifier.semantics { contentDescription = titleVolume },
-                                        valueRange = minVolume.toFloat()..maxVolume.toFloat(),
-                                        enabled = selected != null && phase != Phase.Reconnecting)
+                                    Page.Settings -> SettingsScreen(
+                                        appearance, onAppearance, { navigate(Page.Permissions) }, { navigate(Page.Privacy) }, source,
+                                    )
+                                    Page.Permissions -> PermissionsScreen(bluetoothAllowed, micAllowed, noticesAllowed, systemSettings)
+                                    Page.Privacy -> PrivacyScreen(systemSettings)
+                                    Page.Access -> step?.let {
+                                        PermissionPage(it, denied, practiceAccess, request, settings, back)
+                                    }
+                                    Page.Devices -> DeviceList(devices, selected, selectedAddress, pick, bluetooth)
+                                    Page.Practice -> PracticeScreen(practice, selected, { navigate(Page.Devices) }, auto, file)
+                                    Page.Home -> Body {
+                                        val active = session.active
+                                        val phase = session.phase
+                                        val headset = session.route ?: selected
+                                        val ready = selected != null && step == null
+                                        val title = when (phase) {
+                                            Phase.Running -> if (test) R.string.check_title else R.string.running
+                                            Phase.Starting -> R.string.starting
+                                            Phase.Stopping -> R.string.stopping
+                                            Phase.Reconnecting -> R.string.reconnecting
+                                            else -> if (ready) R.string.connected else R.string.standby
+                                        }
+                                        Glass(Modifier.fillMaxWidth()) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Title(label(title))
+                                                GlyphField(Modifier.fillMaxWidth().height(112.dp))
+                                                LevelMeter(session.meter?.peak ?: 0, phase == Phase.Running)
+                                            }
+                                        }
+                                        if (phase == Phase.Running) {
+                                            Detail(label(R.string.live_info, headset?.name.orEmpty()), Accent)
+                                            Duration(session.startedAt)
+                                        } else if (phase == Phase.Reconnecting) {
+                                            Detail(label(R.string.wait_info, headset?.name.orEmpty()))
+                                        } else if (!active && step != null) {
+                                            Detail(label(R.string.denied_live))
+                                        }
+                                        if (session.error != 0) Detail(label(session.error), Coral)
+                                        if (!active) {
+                                            Entry(headset?.name ?: label(R.string.choose),
+                                                headset?.let { label(R.string.audio_route, profile(it), it.id) }
+                                                    ?: label(R.string.check_connection), headset != null) { navigate(Page.Devices) }
+                                        }
+                                        if (test && active) Detail(label(R.string.check_info))
+                                        val action = when {
+                                            active && test -> R.string.check_end
+                                            active -> R.string.stop
+                                            step != null -> R.string.setup
+                                            !ready -> R.string.choose
+                                            else -> R.string.start
+                                        }
+                                        Primary(label(action), phase != Phase.Stopping && (active || !practice.busy), active) { toggle(false) }
+                                        if (!active && ready) Secondary(label(R.string.check), !practice.busy) { toggle(true) }
+                                        if (phase == Phase.Reconnecting) Secondary(label(R.string.bt_settings), click = bluetooth)
+                                        if (test && active) session.meter?.let {
+                                            Detail(label(R.string.stats, it.routeMillis, it.dropped, it.underruns))
+                                            if (it.p95Micros > 0) Detail(label(R.string.dsp95, it.p95Micros))
+                                        }
+                                        HorizontalDivider(color = Line)
+                                        Setting(label(R.string.classroom), label(R.string.class_hint), classroom, setClass)
+                                        if (classroom) Detail(label(R.string.speech_tip))
+                                        if (maxVolume > minVolume) {
+                                            val titleVolume = label(R.string.volume)
+                                            Row {
+                                                Text(titleVolume, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                                                Detail(label(R.string.percent, (volume - minVolume) * 100 / (maxVolume - minVolume)))
+                                            }
+                                            Slider(volume.toFloat(), { setVolume(it.roundToInt()) },
+                                                modifier = Modifier.semantics { contentDescription = titleVolume },
+                                                valueRange = minVolume.toFloat()..maxVolume.toFloat(),
+                                                enabled = selected != null && phase != Phase.Reconnecting)
+                                        }
+                                        Secondary(label(R.string.chat), click = chat)
+                                    }
+                                    Page.Back -> Unit
                                 }
-                                Secondary(label(R.string.chat), click = chat)
                             }
-                            Page.Back -> Unit
+                            if (page in listOf(Page.Welcome, Page.Home, Page.Practice, Page.Settings)) {
+                                RelayNav(appearance.motion, page, !session.active, navigate)
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelayNav(motion: Boolean, page: Page, practiceReady: Boolean, navigate: (Page) -> Unit) {
+    Glass(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val tabs = listOf(Triple(Page.Home, R.string.live, Icons.Default.Home),
+                Triple(Page.Practice, R.string.practice, Icons.Default.PlayArrow),
+                Triple(Page.Settings, R.string.prefs_title, Icons.Default.Settings))
+            for ((target, title, icon) in tabs) {
+                if (target == Page.Practice && !BuildConfig.PRACTICE) continue
+                val selected = page == target || page == Page.Welcome && target == Page.Home
+                val enabled = target != Page.Practice || practiceReady
+                val shape = RoundedCornerShape(20.dp)
+                val color by animateColorAsState(if (selected) Ink else if (enabled) Paper else Faint,
+                    tween(if (motion) 180 else 0), label = "tab ink")
+                val fill by animateColorAsState(if (selected) Accent else androidx.compose.ui.graphics.Color.Transparent,
+                    tween(if (motion) 180 else 0), label = "tab fill")
+                Column(
+                    Modifier.weight(1f).clip(shape).background(fill)
+                        .selectable(selected, enabled = enabled, role = Role.Tab) { navigate(target) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(icon, null, Modifier.size(22.dp), tint = color)
+                    Text(label(title), color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                 }
             }
         }

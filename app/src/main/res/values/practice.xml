@@ -2,9 +2,11 @@
     <string name="adjust">Правка</string>
     <string name="file">Открыть TXT</string>
     <string name="recording">Выбрать аудио</string>
+    <string name="paste_text">Вставить текст</string>
+    <string name="hide_text">Скрыть текст</string>
     <string name="enter">Вставь текст или стих</string>
-    <string name="practice_hint">Слушай по одной фразе, затем повторяй вслух.</string>
-    <string name="prepare">Разбить на фразы</string>
+    <string name="practice_hint">Слушай по одной строке и повторяй вслух. Продолжить можно голосом или кнопкой «Дальше».</string>
+    <string name="prepare">Разбить на строки</string>
     <string name="importing">Готовим файл…</string>
     <string name="decoding">Распознаём речь на телефоне…</string>
     <string name="recognize">Распознать текст</string>
@@ -23,7 +25,7 @@
     <string name="cut_audio">Разрез на %1$.2f с</string>
     <string name="range">%1$.2f – %2$.2f с</string>
     <string name="auto">Автопродолжение</string>
-    <string name="auto_hint">Следующая фраза после твоего ответа. Говори рядом с телефоном.</string>
+    <string name="auto_hint">После твоего ответа микрофон уловит паузу, и зазвучит следующая строка.</string>
     <string name="manual_notice">Микрофон выключен. Продолжай вручную.</string>
     <string name="opening_mic">Включаем микрофон…</string>
     <string name="playing">Слушай</string>
@@ -32,16 +34,17 @@
     <string name="again">Повторить</string>
     <string name="finished">Упражнение завершено</string>
     <string name="finish">Завершить</string>
-    <string name="part">Фрагмент %1$d из %2$d</string>
-    <string name="play">Начать тренировку</string>
+    <string name="part">Строка %1$d из %2$d</string>
+    <string name="play">Слушать со строки %1$d</string>
     <string name="reset">Другой материал</string>
     <string name="edit_audio">Текст фразы</string>
     <string name="practice_devices">Выбрать выход</string>
     <string name="mic_needed">Разреши доступ к микрофону для автопродолжения.</string>
     <string name="start_again">Начать сначала</string>
-    <string name="header">Фразы</string>
-    <string name="text_file_hint">Подойдут TXT, MP3, M4A и WAV.</string>
-    <string name="chunk">Фрагмент %1$d</string>
-    <string name="silence_notice">Разбивка по паузам. Можно распознать текст на устройстве.</string>
+    <string name="header">Строки</string>
+    <string name="text_file_hint">MP3, M4A, AAC или WAV до 10 минут. Границы фраз можно поправить.</string>
+    <string name="chunk">Строка %1$d</string>
+    <string name="silence_notice">Строки разделены по паузам. Можно уточнить границы по речи и добавить текст.</string>
+    <string name="single_line">Паузы не найдены. Распознай текст или раздели запись вручную через «Правка».</string>
     <string name="processing_notice">Распознавание займёт время. Пока идёт обработка, оставь экран открытым.</string>
 </resources>

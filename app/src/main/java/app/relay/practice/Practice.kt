@@ -34,6 +34,10 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     private var operation: Job? = null
     private var recognizer: Whisper? = null
     private var samples: ShortArray? = null
+    var peaks by mutableStateOf(FloatArray(0))
+        private set
+    var transcribed by mutableStateOf(false)
+        private set
     private var output: Output? = null
     private var commands: Channel<Boolean>? = null
     val hasAudio get() = samples != null
@@ -45,6 +49,8 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         stage = Stage.Edit
         parts = emptyList()
         samples = null
+        peaks = FloatArray(0)
+        transcribed = false
         message = 0
         index = 0
     }
@@ -79,8 +85,11 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
             try {
                 if (audio) {
                     val decoded = withContext(Dispatchers.IO) { decodeAudio(app, uri) }
-                    val fallback = withContext(Dispatchers.Default) { byPauses(decoded) }
+                    val (fallback, overview) = withContext(Dispatchers.Default) {
+                        byPauses(decoded) to recordingPeaks(decoded)
+                    }
                     samples = decoded
+                    peaks = overview
                     parts = fallback
                 } else {
                     val loaded = runInterruptible(Dispatchers.IO) {
@@ -115,6 +124,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 val result = withContext(Dispatchers.Default) { model.transcribe(audio) }
                 if (result.isNotEmpty()) {
                     parts = result
+                    transcribed = true
                     index = 0
                 } else message = R.string.asr_error
             } catch (cancel: CancellationException) {
@@ -140,6 +150,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         operation = viewModelScope.launch {
             try {
                 parts = withContext(Dispatchers.Default) { byPauses(audio) }
+                transcribed = false
                 index = 0
             } finally {
                 stage = Stage.Edit
@@ -182,8 +193,9 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 focus.acquire()
                 val original = samples
                 if (original == null) narrator = Narrator(app)
-                while (true) {
-                    val part = parts[index]
+                playSequence(index, parts.lastIndex, play = { position ->
+                    index = position
+                    val part = parts[position]
                     stage = Stage.Play
                     val pcm = original ?: withContext(Dispatchers.IO) {
                         checkNotNull(narrator).render(part.text)
@@ -191,12 +203,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     val start = if (original == null) 0 else part.start * SAMPLES_PER_MS
                     val end = if (original == null) pcm.size else part.end * SAMPLES_PER_MS
                     withContext(Dispatchers.IO) { playPart(manager, route, pcm, start, end) }
-                    val repeat = awaitAnswer(manager)
-                    if (!repeat) {
-                        if (index == parts.lastIndex) break
-                        index++
-                    }
-                }
+                }, awaitReplay = { awaitAnswer(manager) })
                 stage = Stage.Complete
             } catch (cancel: CancellationException) {
                 throw cancel

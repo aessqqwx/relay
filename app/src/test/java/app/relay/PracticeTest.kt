@@ -9,6 +9,36 @@ import org.junit.Test
 import java.nio.charset.MalformedInputException
 
 class PracticeTest {
+    @Test fun recordingWaitsAfterEachLineAndTrimsFinalSilence() = runBlocking {
+        val audio = ShortArray(PRACTICE_RATE * 4) { if (it / PRACTICE_RATE % 2 == 0) 3000 else 0 }
+        val lines = byPauses(audio)
+        assertEquals(2, lines.size)
+        assertEquals(3150, lines.last().end)
+        val played = mutableListOf<Int>()
+        val actions = Channel<Boolean>()
+        val player = launch(start = CoroutineStart.UNDISPATCHED) {
+            playSequence(0, lines.lastIndex, { played.add(it) }) {
+                awaitReply(actions, false, {}) { error("manual mode") }
+            }
+        }
+        assertEquals(listOf(0), played)
+        actions.send(true)
+        yield()
+        assertEquals(listOf(0, 0), played)
+        actions.send(false)
+        yield()
+        assertEquals(listOf(0, 0, 1), played)
+        assertTrue(player.isActive)
+        actions.send(false)
+        player.join()
+    }
+
+    @Test fun overviewKeepsSilentSectionsAndFullScalePeaks() {
+        val recording = shortArrayOf(Short.MIN_VALUE, 0, 0, 0, 8192, 0)
+        assertArrayEquals(floatArrayOf(1f, 0f, 0.5f), recordingPeaks(recording, 3), 0.001f)
+        assertEquals(6, recordingPeaks(recording).size)
+    }
+
     @Test fun noMicPermissionLeavesReplayAndNextAvailable() = runBlocking {
         withTimeout(3_000) {
             for (replay in listOf(true, false)) {

@@ -1,6 +1,6 @@
 <resources>
     <string name="live">Связь</string>
-    <string name="practice">Тренировка</string>
+    <string name="practice">По строкам</string>
     <string name="stop">Остановить</string>
     <string name="start">Начать передачу</string>
     <string name="starting">Проверяем соединение</string>
@@ -21,7 +21,7 @@
     <string name="notifications_error">Включи уведомления Relay и канал «Связь», чтобы остановка была доступна из шторки.</string>
     <string name="reconnect_error">За 30 секунд гарнитура не подключилась. Проверь Bluetooth и начни заново.</string>
     <string name="setupTitle">Голос в наушнике</string>
-    <string name="setupIntro">Говори рядом с телефоном. Relay передаст голос в выбранный Bluetooth-наушник.</string>
+    <string name="setupIntro">Подключи наушник и говори в микрофон телефона. Звук останется между вами.</string>
     <string name="setupStart">Настроить связь</string>
     <string name="settings">Настройки Relay</string>
     <string name="grant">Разрешить</string>
@@ -51,7 +51,7 @@
     <string name="check_title">Проверка звука</string>
     <string name="check_info">Скажи пару слов рядом с телефоном. Полосы покажут громкость голоса. Уточни у слушателя, слышно ли тебя.</string>
     <string name="check_end">Закончить проверку</string>
-    <string name="connected">Можно начинать</string>
+    <string name="connected">На связи</string>
     <string name="volume">Громкость</string>
     <string name="classroom">Класс</string>
     <string name="class_hint">Приглушает фоновый шум</string>

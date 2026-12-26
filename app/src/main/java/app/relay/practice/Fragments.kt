@@ -87,7 +87,21 @@ fun byPauses(samples: ShortArray): List<Fragment> {
             silence = 0
         }
     }
-    return chunks + Fragment("", start, total)
+    // Avoid waiting through a long silent tail before the last answer.
+    val end = if (heard && silence >= 420) total - silence + 150 else total
+    return chunks + Fragment("", start, end)
+}
+
+// Compact overview for the editor and repeat screen. Indexes refer to the original recording.
+internal fun recordingPeaks(samples: ShortArray, bars: Int = 72): FloatArray {
+    val count = minOf(bars, samples.size)
+    return FloatArray(count) { i ->
+        val start = i.toLong() * samples.size / count
+        val end = (i + 1L) * samples.size / count
+        var peak = 0
+        for (j in start.toInt() until end.toInt()) peak = max(peak, abs(samples[j].toInt()))
+        sqrt(peak / 32768f)
+    }
 }
 
 fun splitPart(part: Fragment, at: Int): List<Fragment> {
