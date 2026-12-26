@@ -21,7 +21,7 @@ static bool cancelled(void *data) {
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_app_relay_practice_Whisper_decode(JNIEnv *env, jobject self, jobject assets,
-                                       jshortArray pcm, jlong token) try {
+                                       jshortArray pcm, jlong token, jboolean russian) try {
     if (!assets || !pcm || cancelled(&token)) return false;
     const int count = env->GetArrayLength(pcm);
     // whisper.cpp discards clips shorter than 100 ms. Keep the same upper
@@ -51,13 +51,17 @@ Java_app_relay_practice_Whisper_decode(JNIEnv *env, jobject self, jobject assets
         if (env->ExceptionCheck()) return false;
         for (int k = 0; k < n; ++k) audio[i+k] = block[k] / 32768.f;
     }
-    auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.language = "auto";
+    auto params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
+    params.language = russian ? "ru" : "auto";
     params.n_threads = 3;
+    params.beam_search.beam_size = 3;
+    params.temperature_inc = 0.0f;
     params.print_progress = params.print_realtime = params.print_timestamps = false;
     params.no_context = true;
     params.token_timestamps = true;
-    params.max_len = 36;
+    params.max_len = 58;
+    params.suppress_blank = true;
+    params.suppress_nst = true;
     struct Progress { JNIEnv *env; jobject receiver; jmethodID method; };
     auto method = env->GetMethodID(env->GetObjectClass(self), "progress", "(I)V");
     if (!method) return false;

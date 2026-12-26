@@ -1,0 +1,115 @@
+package app.relay.practice
+
+import android.app.*
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.IBinder
+import app.relay.MainActivity
+import app.relay.R
+
+// All ownership changes and MediaSession callbacks run on the main looper.
+class PlayerService : Service() {
+    companion object {
+        private var current: PlayerService? = null
+        private var owner: Practice? = null
+        fun begin(app: Application, player: Practice) {
+            owner = player
+            checkNotNull(app.startForegroundService(Intent(app, PlayerService::class.java)))
+        }
+        fun refresh(player: Practice) {
+            if (owner === player) current?.publish(player)
+        }
+        fun finish(player: Practice) {
+            if (owner !== player) return
+            owner = null
+            current?.apply {
+                media.isActive = false
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+    private val session = System.nanoTime()
+    private lateinit var media: MediaSession
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onCreate() {
+        super.onCreate()
+        current = this
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("player", "Плеер", NotificationManager.IMPORTANCE_LOW))
+        media = MediaSession(this, "Relay")
+        media.setCallback(object : MediaSession.Callback() {
+            override fun onPlay() { owner?.pause(false) }
+            override fun onPause() { owner?.pause(true) }
+            override fun onStop() { owner?.stop() }
+            override fun onSkipToNext() { owner?.advance(false) }
+            override fun onRewind() { owner?.jump(-10000) }
+            override fun onFastForward() { owner?.jump(10000) }
+        })
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        val player = owner
+        if (intent?.action != null) {
+            if (player == null) stopSelf(id)
+            else if (intent.getLongExtra("session", 0) == session) {
+                when (intent.action) {
+                    "toggle" -> player.pause(!player.paused)
+                    "stop" -> player.stop()
+                }
+            }
+            return START_NOT_STICKY
+        }
+        if (player == null) stopSelf(id) else try {
+            media.isActive = true
+            publish(player)
+        } catch (_: RuntimeException) {
+            player.stop(R.string.service_error)
+            stopSelf(id)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun publish(player: Practice) {
+        val paused = player.paused
+        val title = if (player.whole) "Запись целиком" else "Строка ${player.index + 1} из ${player.parts.size}"
+        val status = if (player.waiting) "Пауза для ответа" else "Relay"
+        media.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, status).build())
+        val actions = PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+            (if (paused) PlaybackState.ACTION_PLAY else PlaybackState.ACTION_PAUSE) or
+            (if (player.whole) PlaybackState.ACTION_REWIND or PlaybackState.ACTION_FAST_FORWARD else 0L) or
+            (if (player.waiting) PlaybackState.ACTION_SKIP_TO_NEXT else 0L)
+        media.setPlaybackState(PlaybackState.Builder().setActions(actions)
+            .setState(if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING,
+                PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (paused) 0f else 1f).build())
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        media.setSessionActivity(open)
+        fun button(action: String, icon: Int, label: String): Notification.Action {
+            val command = Intent(this, PlayerService::class.java).setAction(action).putExtra("session",session)
+            val operation = PendingIntent.getService(this, session.toInt(), command, PendingIntent.FLAG_IMMUTABLE)
+            return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), label, operation).build()
+        }
+        val note = Notification.Builder(this,"player").setSmallIcon(R.drawable.signal)
+            .setContentTitle(title).setContentText(status).setContentIntent(open)
+            .addAction(if (paused) button("toggle",android.R.drawable.ic_media_play,"Продолжить")
+                else button("toggle",android.R.drawable.ic_media_pause,"Пауза"))
+            .addAction(button("stop",android.R.drawable.ic_menu_close_clear_cancel,"Стоп"))
+            .setStyle(Notification.MediaStyle().setMediaSession(media.sessionToken).setShowActionsInCompactView(0,1))
+            .setOngoing(true).setOnlyAlertOnce(true).build()
+        startForeground(23, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) { owner?.stop() }
+    override fun onDestroy() {
+        if (current === this) {
+            current = null
+            if (media.isActive) owner?.stop()
+        }
+        media.release()
+        super.onDestroy()
+    }
+}

@@ -35,6 +35,26 @@ import kotlin.math.roundToInt
 @Composable
 fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                    auto: (Boolean) -> Unit, file: (Boolean) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val mic = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) practice.record()
+        else android.widget.Toast.makeText(context, "Для записи нужен микрофон", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    var reference by remember { mutableStateOf(false) }
+    if (reference) {
+        var poem by remember { mutableStateOf("") }
+        AlertDialog(onDismissRequest = { reference = false }, title = { Text("Оригинал стиха") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Detail("Вставь строки в порядке чтения, включая название, если оно звучит. Время оценим по паузам и длине строк. Проверь разметку перед запуском.")
+                    OutlinedTextField(poem, { poem = it.take(MAX_TEXT) },minLines = 4,maxLines = 9)
+                }
+            },
+            confirmButton = { TextButton({ reference = false; practice.recognize(poem) }, enabled = poem.isNotBlank()) { Text("Разметить") } },
+            dismissButton = { TextButton({ reference = false }) { Text("Отмена") } })
+    }
     var edit by remember { mutableIntStateOf(-1) }
     var lines by remember { mutableStateOf(false) }
     if (lines) LineEditor(practice) { lines = false }
@@ -50,6 +70,15 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
         EditDialog(practice, edit) { edit = -1 }
     }
     when {
+        practice.recording -> Body {
+            Title("Идёт запись")
+            Glass(Modifier.fillMaxWidth()) {
+                Title("%02d:%02d".format(practice.seconds / 60, practice.seconds % 60))
+            }
+            Detail("Встроенный микрофон · до 5 минут. При сворачивании запись завершится.")
+            Primary("Завершить запись", stop = true) { practice.finishCapture() }
+            Secondary("Отменить") { practice.stop() }
+        }
         practice.preparing -> Body {
             Title("По строкам")
             WorkProgress(practice)
@@ -59,11 +88,18 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
         practice.stage == Stage.Complete -> Body {
             Title(label(R.string.finished))
             if (selected == null) Primary(label(R.string.choose), click = choose)
-            else Primary(label(R.string.start_again)) { practice.play(selected) }
+            else Primary(label(R.string.start_again)) { practice.play(selected, practice.whole) }
             Secondary("К строкам") { practice.select(0) }
         }
         practice.busy && practice.parts.isNotEmpty() -> Body {
             val part = practice.parts[practice.index]
+            if (practice.whole) {
+                Title("Запись целиком")
+                Detail(practice.name)
+                WavePlayer(practice)
+                Secondary("Остановить") { practice.stop() }
+                return@Body
+            }
             Detail(label(R.string.part, practice.index + 1, practice.parts.size), Accent)
             if (practice.hasAudio) Glass(Modifier.fillMaxWidth()) { RecordingPreview(practice, part) }
             else LinearProgressIndicator(progress = { (practice.index + 1f) / practice.parts.size },
@@ -76,6 +112,10 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             }))
             if (part.text.isNotBlank()) Text(part.text, fontSize = 26.sp, lineHeight = 34.sp)
             if (part.end != 0) Detail(label(R.string.range, part.start / 1000f, part.end / 1000f))
+            if (!practice.automatic) {
+                if (practice.timer > 0 && practice.waiting) Title("${practice.seconds} с")
+                Secondary(if (practice.paused) "Продолжить" else "Пауза") { practice.pause(!practice.paused) }
+            }
             if (practice.stage != Stage.Play) {
                 if (practice.stage == Stage.Manual) Detail(label(R.string.manual_notice))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -101,6 +141,8 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             if (practice.message != 0) Detail(label(practice.message), Coral)
             if (!input) Glass(Modifier.fillMaxWidth()) { PauseIllustration() }
             Primary(label(R.string.recording)) { file(true) }
+            Secondary("Записать голос") { mic.launch(android.Manifest.permission.RECORD_AUDIO) }
+            Detail("Диктофон хранит запись в памяти до закрытия файла или приложения.")
             Detail(label(R.string.text_file_hint))
             HorizontalDivider(color = Line)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -146,10 +188,24 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                     if (practice.message != 0) Detail(label(practice.message), Coral)
                     if (practice.hasAudio) RecordingPreview(practice, practice.parts[practice.index])
                     Entry(selected?.name ?: label(R.string.choose), label(R.string.practice_devices), click = choose)
-                    Setting(label(R.string.auto), label(R.string.auto_hint), practice.automatic, auto)
+                    if (practice.hasAudio && selected != null) {
+                        Primary("Слушать целиком") { practice.play(selected, true) }
+                    }
+                    Detail("После строки")
+                    Options(listOf("Вручную","Таймер","Голос"), if (practice.timer > 0) 1 else if (practice.automatic) 2 else 0) {
+                        practice.setDelay(if (it == 1) 4 else 0)
+                        auto(it == 2)
+                    }
+                    if (practice.timer > 0) {
+                        Detail("Пауза ${practice.timer} с · без микрофона",Accent)
+                        Slider(practice.timer.toFloat(), { practice.setDelay(it.roundToInt()) }, valueRange = 1f..20f, steps = 18)
+                    } else if (practice.automatic) Detail("Держи телефон рядом. При сворачивании микрофон отключится.")
+
                     if (selected != null) Primary(label(R.string.play, practice.index + 1)) { practice.play(selected) }
                     if (practice.hasAudio) {
+                        Secondary("Вставить оригинал стиха") { reference = true }
                         if (!practice.transcribed) {
+                            Setting("Русская речь", "Выключи для автоопределения языка", practice.russian, practice::language)
                             Detail(label(if (practice.parts.size == 1) R.string.single_line else R.string.silence_notice))
                             Secondary(label(R.string.recognize), click = practice::recognize)
                         } else {

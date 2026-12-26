@@ -78,7 +78,8 @@ class Narrator(private val context: Context) : AutoCloseable {
     }
 }
 
-suspend fun playPart(manager: AudioManager, route: Output, pcm: ShortArray, from: Int, until: Int) {
+suspend fun playPart(manager: AudioManager, route: Output, pcm: ShortArray, from: Int, until: Int,
+                     moved: ((Int) -> Unit)? = null, seeking: () -> Boolean = { false }, paused: () -> Boolean = { false }) {
     require(from >= 0 && from < until && until <= pcm.size)
     val context = currentCoroutineContext()
     Headphones(manager, route, PRACTICE_RATE).use { output ->
@@ -89,10 +90,36 @@ suspend fun playPart(manager: AudioManager, route: Output, pcm: ShortArray, from
         // Android may otherwise wait forever for a full buffer on short edited clips.
         val frames = until - from
         if (frames < output.track.startThresholdInFrames) output.track.setStartThresholdInFrames(frames)
+        while (paused() && !seeking()) delay(50)
+        if (seeking()) return
         output.unmute()
         var cursor = from
+        var lastPosition = -100
+        fun position() {
+            if (moved == null) return
+            val frame = (output.track.playbackHeadPosition.toLong() - output.framesQueued).coerceAtLeast(0)
+            val ms = (from + frame.toInt()) / SAMPLES_PER_MS
+            if (ms - lastPosition >= 80) {
+                moved(ms)
+                lastPosition = ms
+            }
+        }
         var deadline = SystemClock.elapsedRealtime() + 2000
+        suspend fun checkPause() {
+            if (!paused()) return
+            output.track.pause()
+            while (paused() && !seeking()) delay(50)
+            if (seeking()) return
+            output.track.setVolume(0f)
+            output.track.play()
+            if (!output.verified()) throw AudioFault(R.string.lost)
+            output.unmute()
+            deadline = SystemClock.elapsedRealtime() + 2000
+        }
         while (cursor < until) {
+            checkPause()
+            if (seeking()) return
+            position()
             context.ensureActive()
             if (!output.verified()) throw AudioFault(R.string.lost)
             val sent = output.track.write(pcm, cursor, minOf(320, until - cursor), AudioTrack.WRITE_NON_BLOCKING)
@@ -107,6 +134,9 @@ suspend fun playPart(manager: AudioManager, route: Output, pcm: ShortArray, from
         }
         val end = output.framesQueued + until - from
         while (output.track.playbackHeadPosition.toLong() < end) {
+            checkPause()
+            if (seeking()) return
+            position()
             if (!output.verified()) throw AudioFault(R.string.lost)
             check(SystemClock.elapsedRealtime() < deadline)
             delay(10)

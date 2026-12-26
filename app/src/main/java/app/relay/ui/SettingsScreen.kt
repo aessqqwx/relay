@@ -9,6 +9,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -31,11 +33,13 @@ enum class AccentTone(@StringRes val label: Int, val color: Color) {
     Ember(R.string.tone_ember, Color(0xFFFFB38D)),
 }
 
-data class Appearance(
-    val accent: AccentTone = AccentTone.Sage,
+data class Appearance @JvmOverloads constructor(
+    val accent: AccentTone = AccentTone.Ember,
     val snow: Boolean = false,
     val motion: Boolean = true,
     val blur: Boolean = true,
+    val fast: Boolean = true,
+    val scale: Float = 1f,
 )
 
 @Composable
@@ -47,34 +51,34 @@ fun SettingsScreen(
     onSource: () -> Unit,
 ) = Body {
     Title(label(R.string.prefs_title))
-    Detail(label(R.string.prefs_accent))
-    Row(Modifier.fillMaxWidth().background(Plate, RoundedCornerShape(18.dp))
-        .padding(4.dp).selectableGroup()) {
-        for (tone in AccentTone.entries) {
-            val active = appearance.accent == tone
-            Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                    .background(if (active) tone.color.copy(alpha = 0.13f) else Color.Transparent)
-                    .selectable(active, role = Role.RadioButton) { onAppearance(appearance.copy(accent = tone)) }
-                    .padding(vertical = 9.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Box(Modifier.size(22.dp).background(tone.color, CircleShape), contentAlignment = Alignment.Center) {
-                    if (active) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = Ink)
-                }
-                Text(label(tone.label), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Palette(appearance, onAppearance)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Default.Settings,null,Modifier.size(20.dp),tint = Accent)
+        Text("Отображение",fontWeight = FontWeight.Bold)
+    }
+    Glass(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Detail("Размер текста · ${(appearance.scale * 100).toInt()} %")
+            androidx.compose.material3.Slider(appearance.scale, { onAppearance(appearance.copy(scale = it)) },
+                valueRange = .9f..1.2f, steps = 5)
+            Setting("До 120 Гц", "Если поддерживает экран", appearance.fast) {
+                onAppearance(appearance.copy(fast = it))
+            }
+            Setting(label(R.string.prefs_motion), label(R.string.prefs_motion_hint), appearance.motion) {
+                onAppearance(appearance.copy(motion = it))
+            }
+            Setting(label(R.string.prefs_blur), label(R.string.prefs_blur_hint), appearance.blur) {
+                onAppearance(appearance.copy(blur = it))
+            }
+            Setting(label(R.string.prefs_snow), label(R.string.prefs_snow_hint), appearance.snow) {
+                onAppearance(appearance.copy(snow = it))
             }
         }
     }
-    Setting(label(R.string.prefs_motion), label(R.string.prefs_motion_hint), appearance.motion) {
-        onAppearance(appearance.copy(motion = it))
-    }
-    Setting(label(R.string.prefs_blur), label(R.string.prefs_blur_hint), appearance.blur) {
-        onAppearance(appearance.copy(blur = it))
-    }
-    Setting(label(R.string.prefs_snow), label(R.string.prefs_snow_hint), appearance.snow) {
-        onAppearance(appearance.copy(snow = it))
+    Secondary("Сбросить оформление") { onAppearance(Appearance()) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(Icons.Default.Lock,null,Modifier.size(20.dp),tint = Accent)
+        Text("Данные и доступ",fontWeight = FontWeight.Bold)
     }
     HorizontalDivider(color = Line)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -127,4 +131,28 @@ fun PermissionsScreen(
     InfoRow(R.string.notif, R.string.notif_info, notifications)
     if (BuildConfig.PRACTICE) Detail(label(R.string.practice_access))
     Secondary(label(R.string.prefs_android), click = onAppSettings)
+}
+
+@Composable
+internal fun Palette(appearance: Appearance, onAppearance: (Appearance) -> Unit) {
+    Detail(label(R.string.prefs_accent))
+    Row(Modifier.fillMaxWidth().background(Plate, RoundedCornerShape(18.dp))
+        .padding(4.dp).selectableGroup()) {
+        for (tone in AccentTone.entries) {
+            val active = appearance.accent == tone
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(if (active) tone.color.copy(alpha = 0.13f) else Color.Transparent)
+                    .selectable(active, role = Role.RadioButton) { onAppearance(appearance.copy(accent = tone)) }
+                    .padding(vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.size(22.dp).background(tone.color, CircleShape), contentAlignment = Alignment.Center) {
+                    if (active) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = Ink)
+                }
+                Text(label(tone.label), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
 }

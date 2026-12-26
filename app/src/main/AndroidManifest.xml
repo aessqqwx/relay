@@ -21,6 +21,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".practice.PlayerService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".session.RelayService" android:exported="false"
             android:foregroundServiceType="microphone|mediaPlayback"/>
     </application>

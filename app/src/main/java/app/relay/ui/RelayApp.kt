@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource as label
 import androidx.compose.ui.semantics.contentDescription
@@ -37,7 +40,7 @@ import app.relay.session.*
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-enum class Page { Welcome, Access, Devices, Home, Practice, Settings, Permissions, Privacy, Back }
+enum class Page { School, Welcome, Access, Devices, Home, Practice, Settings, Permissions, Privacy, Back }
 enum class PermissionStep(val permission: String?, val title: Int, val hint: Int) {
     Bluetooth(Manifest.permission.BLUETOOTH_CONNECT, R.string.nearby, R.string.nearby_info),
     Microphone(Manifest.permission.RECORD_AUDIO, R.string.mic, R.string.mic_info),
@@ -60,16 +63,20 @@ fun RelayApp(
 ) {
     val back = {
         when (page) {
-            Page.Settings, Page.Practice -> navigate(Page.Home)
+            Page.School, Page.Settings, Page.Practice -> navigate(Page.Home)
             Page.Privacy, Page.Permissions -> navigate(Page.Settings)
             else -> navigate(Page.Back)
         }
     }
     BackHandler(enabled = page != Page.Home && page != Page.Welcome, onBack = back)
-    CompositionLocalProvider(LocalGlassEnabled provides appearance.blur) {
+    val base = LocalDensity.current
+    val scaled = remember(base, appearance.scale) { Density(base.density, base.fontScale * appearance.scale) }
+    CompositionLocalProvider(LocalGlassEnabled provides appearance.blur, LocalMotion provides appearance.motion,
+        LocalDensity provides scaled) {
         MaterialTheme(typography = relayType, colorScheme = relayColors(appearance.accent.color)) {
             Surface(color = Ink, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
                 Reveal(appearance.motion, appearance.blur) {
+                    if (appearance.blur) PhoenixGlow()
                     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
                         if (appearance.snow && appearance.motion) Snow(Modifier.fillMaxSize())
                         Column(Modifier.widthIn(max = 540.dp).fillMaxSize()) {
@@ -88,12 +95,14 @@ fun RelayApp(
                                 when (visible) {
                                     Page.Welcome -> Body {
                                         Glass(Modifier.fillMaxWidth()) {
-                                            GlyphField(Modifier.fillMaxWidth().height(288.dp))
+                                            GlyphField(Modifier.fillMaxWidth().height(158.dp))
                                         }
                                         Title(label(R.string.setupTitle))
                                         Detail(label(R.string.setupIntro))
+                                        Palette(appearance,onAppearance)
                                         Primary(label(R.string.setupStart)) { navigate(Page.Access) }
                                     }
+                                    Page.School -> SchoolScreen()
                                     Page.Settings -> SettingsScreen(
                                         appearance, onAppearance, { navigate(Page.Permissions) }, { navigate(Page.Privacy) }, source,
                                     )
@@ -172,7 +181,17 @@ fun RelayApp(
                                     Page.Back -> Unit
                                 }
                             }
-                            if (page in listOf(Page.Welcome, Page.Home, Page.Practice, Page.Settings)) {
+                            if (page in listOf(Page.Welcome, Page.Home, Page.Practice, Page.School, Page.Settings)) {
+                                if (page != Page.Practice && practice.background) {
+                                    Surface(onClick = { navigate(Page.Practice) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        shape = RoundedCornerShape(24.dp), color = Plate) {
+                                        Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(if (practice.whole) "Запись целиком" else "Строка ${practice.index + 1}", Modifier.weight(1f))
+                                            TextButton({ practice.pause(!practice.paused) }) { Text(if (practice.paused) "Играть" else "Пауза") }
+                                            TextButton({ practice.stop() }) { Text("Стоп") }
+                                        }
+                                    }
+                                }
                                 RelayNav(appearance.motion, page, !session.active, navigate)
                             }
                         }
@@ -189,6 +208,7 @@ private fun RelayNav(motion: Boolean, page: Page, practiceReady: Boolean, naviga
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             val tabs = listOf(Triple(Page.Home, R.string.live, Icons.Default.Home),
                 Triple(Page.Practice, R.string.practice, Icons.Default.PlayArrow),
+                Triple(Page.School, R.string.school, Icons.Default.DateRange),
                 Triple(Page.Settings, R.string.prefs_title, Icons.Default.Settings))
             for ((target, title, icon) in tabs) {
                 if (target == Page.Practice && !BuildConfig.PRACTICE) continue
@@ -206,7 +226,7 @@ private fun RelayNav(motion: Boolean, page: Page, practiceReady: Boolean, naviga
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(icon, null, Modifier.size(22.dp), tint = color)
-                    Text(label(title), color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(label(title), color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp, maxLines = 1, letterSpacing = (-0.3).sp)
                 }
             }
         }

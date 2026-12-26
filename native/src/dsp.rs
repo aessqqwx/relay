@@ -20,7 +20,57 @@ pub fn prepare_reset() {
     }
 }
 
+// 31-tap Hamming low-pass before 48 kHz -> 16 kHz decimation.
+// Retain history across 10 ms boundaries instead of padding each frame.
+#[derive(Default)]
+struct Recorder {
+    history: [i16; 30],
+}
+
+impl Recorder {
+    fn convert(&mut self, pcm: &mut [u8]) {
+        const FIR: [i32; 31] = [
+            9, -43, -96, -100, 21, 262, 451, 310, -297, -1105, -1434, -551, 1786, 4978, 7761, 8865,
+            7761, 4978, 1786, -551, -1434, -1105, -297, 310, 451, 262, 21, -100, -96, -43, 9,
+        ];
+        let mut frame = [0i16; SAMPLES + 30];
+        frame[..30].copy_from_slice(&self.history);
+        for (sample, bytes) in frame[30..].iter_mut().zip(pcm.chunks_exact(2)) {
+            *sample = i16::from_le_bytes([bytes[0], bytes[1]]);
+        }
+        self.history.copy_from_slice(&frame[SAMPLES..]);
+        for (bytes, window) in pcm.chunks_exact_mut(2).zip(frame.windows(31).step_by(3)) {
+            let sum: i32 = window.iter().zip(FIR).map(|(&x, c)| i32::from(x) * c).sum();
+            let y = (sum >> 15).clamp(-23197, 23197) as i16;
+            bytes.copy_from_slice(&y.to_le_bytes());
+        }
+        pcm[BYTES / 3..].fill(0);
+    }
+}
+
+#[test]
+fn recorder_filters_aliases_and_keeps_history() {
+    let mut resampler = Recorder::default();
+    let mut pcm = [0u8; BYTES];
+    for i in 0..3 {
+        for (j, bytes) in pcm.chunks_exact_mut(2).enumerate() {
+            let x: i16 = if i == 2 && j % 2 == 0 { -4000 } else { 4000 };
+            bytes.copy_from_slice(&x.to_le_bytes());
+        }
+        resampler.convert(&mut pcm);
+        let sample = |n: usize| i16::from_le_bytes([pcm[n * 2], pcm[n * 2 + 1]]);
+        if i == 1 {
+            assert!((sample(0) - 4000).abs() < 5);
+        }
+        if i == 2 {
+            assert!(sample(159).abs() < 20);
+        }
+        assert_eq!(sample(160), 0);
+    }
+}
+
 pub struct Engine {
+    recorder: Option<Recorder>,
     denoiser: Box<DenoiseState<'static>>,
     class: bool,
     previous: f32,
@@ -40,6 +90,12 @@ impl Engine {
         Self::with_filter(class, denoiser)
     }
 
+    pub fn recorder() -> Self {
+        let mut engine = Self::new(false);
+        engine.recorder = Some(Recorder::default());
+        engine
+    }
+
     pub fn reset(&mut self, class: bool) {
         let filter = SPARE
             .try_lock()
@@ -51,6 +107,7 @@ impl Engine {
 
     fn with_filter(class: bool, denoiser: Box<DenoiseState<'static>>) -> Self {
         Self {
+            recorder: None,
             denoiser,
             class,
             previous: 0.0,
@@ -102,6 +159,9 @@ impl Engine {
             }
             let sample = y.clamp(-LIMIT, LIMIT).round() as i16;
             bytes.copy_from_slice(&sample.to_le_bytes());
+        }
+        if let Some(recorder) = &mut self.recorder {
+            recorder.convert(output);
         }
         self.fade_in = false;
         peak

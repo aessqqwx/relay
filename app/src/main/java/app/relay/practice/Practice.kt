@@ -47,7 +47,73 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     var progress by mutableIntStateOf(0)
         private set
     private fun report(value: Int) { progress = value.coerceIn(1, 99) }
-    fun leaveScreen() { if (!preparing) stop() }
+    private val prefs = app.getSharedPreferences("training", 0)
+    var russian by mutableStateOf(prefs.getBoolean("ru", true))
+    var timer by mutableIntStateOf(prefs.getInt("timer", 0))
+    var seconds by mutableIntStateOf(0)
+    var recording by mutableStateOf(false)
+    @Volatile private var recorded = false
+    var whole by mutableStateOf(false)
+        private set
+    var paused by mutableStateOf(false)
+        private set
+    var waiting by mutableStateOf(false)
+        private set
+    var background by mutableStateOf(false)
+        private set
+    var playbackMs by mutableIntStateOf(0)
+        private set
+    private val seek = java.util.concurrent.atomic.AtomicInteger(-1)
+    fun jump(delta: Int) {
+        if (whole && busy) seek.set((playbackMs + delta).coerceIn(0, (duration - 100).coerceAtLeast(0)))
+    }
+    fun pause(value: Boolean) {
+        if (!background || !busy) return
+        paused = value
+        PlayerService.refresh(this)
+    }
+    fun setDelay(value: Int) {
+        timer = value
+        prefs.edit().putInt("timer", value).apply()
+        if (value > 0) automatic = false
+    }
+    fun language(ru: Boolean) {
+        russian = ru
+        prefs.edit().putBoolean("ru", ru).apply()
+    }
+    fun finishCapture() { recorded = true }
+    fun record() {
+        if (busy || parts.isNotEmpty() || !RelayService.controller.reservePractice()) return
+        reset()
+        recording = true
+        recorded = false
+        busy = true
+        seconds = 0
+        operation = viewModelScope.launch {
+            try {
+                val audio = withContext(Dispatchers.IO) {
+                    capture(app.getSystemService(AudioManager::class.java), { recorded }) { seconds = it }
+                }
+                val overview = withContext(Dispatchers.Default) { recordingPeaks(audio) }
+                samples = audio
+                peaks = overview
+                name = "Моя запись"
+                parts = listOf(Fragment("", 0, duration))
+                progress = 100
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = (e as? AudioFault)?.messageId ?: R.string.no_mic
+            } finally {
+                recording = false
+                busy = false
+                RelayService.controller.releasePractice()
+            }
+        }
+    }
+    fun leaveScreen() {
+        if (recording) finishCapture() else if (!preparing && !background) stop()
+    }
 
     // Keep at most three decoded documents in RAM, never persist URI grants or PCM.
     private data class Document(
@@ -195,7 +261,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun recognize() {
+    fun recognize(reference: String = "") {
         val audio = samples ?: return
         if (busy) return
         busy = true
@@ -204,9 +270,12 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         message = 0
         operation = viewModelScope.launch {
             try {
-                val model = withContext(Dispatchers.IO) { Whisper(app.assets, ::report) }
+                val model = if (reference.isBlank()) withContext(Dispatchers.IO) { Whisper(app.assets, ::report) } else null
                 recognizer = model
-                val result = withContext(Dispatchers.Default) { model.transcribe(audio) }
+                val result = withContext(Dispatchers.Default) {
+                    val parts = model?.transcribe(audio, russian).orEmpty()
+                    alignRecording(audio, parts, reference)
+                }
                 if (result.isNotEmpty()) {
                     parts = result
                     transcribed = true
@@ -262,8 +331,14 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         commands?.trySend(replay)
     }
 
-    fun play(route: Output) {
+    fun play(route: Output, continuous: Boolean = false) {
         if (busy || parts.isEmpty() || !RelayService.controller.reservePractice()) return
+        seek.set(-1)
+        playbackMs = 0
+        whole = continuous && hasAudio
+        background = whole || !automatic
+        paused = false
+        waiting = false
         if (stage == Stage.Complete) index = 0
         stage = Stage.Play
         output = route
@@ -273,6 +348,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
             var focus: AudioFocus? = null
             var narrator: Narrator? = null
             try {
+                if (background) PlayerService.begin(app, this@Practice)
                 val manager = app.getSystemService(AudioManager::class.java)
                 val token = currentCoroutineContext()[Job]
                 focus = AudioFocus(manager) {
@@ -281,16 +357,29 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 focus.acquire()
                 val original = samples
                 if (original == null) narrator = Narrator(app)
-                playSequence(index, parts.lastIndex, play = { position ->
+                if (whole && original != null) {
+                    withContext(Dispatchers.IO) {
+                        var start = 0
+                        do {
+                            playPart(manager, route, original, start, original.size,
+                                moved = { playbackMs = it }, seeking = { seek.get() >= 0 }, paused = { paused })
+                            start = seek.getAndSet(-1) * SAMPLES_PER_MS
+                            if (start >= 0) playbackMs = start / SAMPLES_PER_MS
+                        } while (start >= 0)
+                    }
+                } else playSequence(index, parts.lastIndex, play = { position ->
                     index = position
-                    val part = parts[position]
+                    waiting = false
                     stage = Stage.Play
+                    PlayerService.refresh(this@Practice)
+                    while (paused) delay(50)
+                    val part = parts[position]
                     val pcm = original ?: withContext(Dispatchers.IO) {
                         checkNotNull(narrator).render(part.text)
                     }
                     val start = if (original == null) 0 else part.start * SAMPLES_PER_MS
                     val end = if (original == null) pcm.size else part.end * SAMPLES_PER_MS
-                    withContext(Dispatchers.IO) { playPart(manager, route, pcm, start, end) }
+                    withContext(Dispatchers.IO) { playPart(manager, route, pcm, start, end) { paused } }
                 }, awaitReplay = { awaitAnswer(manager) })
                 stage = Stage.Complete
             } catch (cancel: CancellationException) {
@@ -298,6 +387,10 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
             } catch (error: Exception) {
                 message = (error as? AudioFault)?.messageId ?: R.string.audio_error
             } finally {
+                PlayerService.finish(this@Practice)
+                background = false
+                paused = false
+                waiting = false
                 runCatching { narrator?.close() }
                 runCatching { focus?.close() }
                 if (stage != Stage.Complete) stage = Stage.Edit
@@ -312,6 +405,20 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         val actions = Channel<Boolean>(1)
         commands = actions
         try {
+            waiting = true
+            PlayerService.refresh(this)
+            if (timer > 0) {
+                stage = Stage.Repeat
+                seconds = timer
+                var ticks = timer * 10
+                while (ticks > 0) {
+                    val command = withTimeoutOrNull(100) { actions.receive() }
+                    if (command != null) return command
+                    if (!paused) ticks--
+                    seconds = (ticks + 9) / 10
+                }
+                return false
+            }
             if (automatic && !app.allowed(Manifest.permission.RECORD_AUDIO)) automatic = false
             if (automatic) stage = Stage.OpeningMic
             return awaitReply(actions, automatic, manual = { stage = Stage.Manual }) {

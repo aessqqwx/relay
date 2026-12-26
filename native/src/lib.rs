@@ -38,7 +38,7 @@ pub extern "system" fn Java_app_relay_audio_NativeEngine_create(
 ) -> i64 {
     catch_unwind(move || {
         SLOT.with_borrow_mut(|slot| {
-            if slot.is_some() || !matches!(mode, 0 | 1) {
+            if slot.is_some() || !matches!(mode, 0..=2) {
                 return 0;
             }
             // Resolve once, outside the audio loop. Buffer belongs to the boot
@@ -50,7 +50,14 @@ pub extern "system" fn Java_app_relay_audio_NativeEngine_create(
                 let _ = IS_READ_ONLY.set(method);
             }
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            *slot = Some((id, Engine::new(mode == 1)));
+            *slot = Some((
+                id,
+                if mode == 2 {
+                    Engine::recorder()
+                } else {
+                    Engine::new(mode == 1)
+                },
+            ));
             id
         })
     })

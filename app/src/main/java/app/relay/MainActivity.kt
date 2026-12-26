@@ -100,7 +100,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         volumeControlStream = AudioManager.STREAM_MUSIC
         look = Appearance(
-            accent = AccentTone.entries.firstOrNull { it.name == lookPrefs.getString("accent", null) } ?: AccentTone.Sage,
+            accent = AccentTone.entries.firstOrNull { it.name == lookPrefs.getString("accent", null) } ?: AccentTone.Ember,
+            fast = lookPrefs.getBoolean("fast",true),
+            scale = lookPrefs.getFloat("scale",1f),
             snow = lookPrefs.getBoolean("snow", false),
             motion = lookPrefs.getBoolean("motion", true),
             blur = lookPrefs.getBoolean("blur", true),
@@ -202,9 +204,29 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshRate()
+    }
+
+    private fun refreshRate() {
+        window.decorView.display?.let { screen ->
+            val mode = screen.mode
+            val hz = screen.supportedModes.filter {
+                it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight &&
+                    it.refreshRate <= 120.5f
+            }.maxOfOrNull { it.refreshRate }
+            val preferred = if (hz != null && hz >= 90f && look.fast) hz else 0f
+            if (window.attributes.preferredRefreshRate != preferred)
+                window.attributes = window.attributes.apply { preferredRefreshRate = preferred }
+        }
+    }
+
     private fun saveAppearance(value: Appearance) {
         look = value
+        refreshRate()
         lookPrefs.edit().putString("accent", value.accent.name).putBoolean("snow", value.snow)
+            .putBoolean("fast",value.fast).putFloat("scale",value.scale)
             .putBoolean("motion", value.motion).putBoolean("blur", value.blur).apply()
     }
 

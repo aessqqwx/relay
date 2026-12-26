@@ -72,7 +72,7 @@ fun Body(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun Title(label: String) {
-    Text(label, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-1.6).sp, fontWeight = FontWeight.ExtraBold)
+    Text(label.uppercase(), fontSize = 29.sp, lineHeight = 31.sp, letterSpacing = (-1.1).sp, fontWeight = FontWeight.Black)
 }
 
 @Composable
@@ -155,7 +155,7 @@ internal fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Uni
 @Composable
 fun LevelMeter(peak: Int, active: Boolean) {
     val level = if (active && peak > 0) ((20 * log10(peak / 32768.0) + 60) / 60).toFloat().coerceIn(0f, 1f) else 0f
-    val current by animateFloatAsState(level, tween(90), label = "meter")
+    val current by animateFloatAsState(level, tween(if (LocalMotion.current) 90 else 0), label = "meter")
     val accessibility = stringResource(R.string.level)
     val accent = Accent
     val history = remember(active) { mutableStateListOf<Float>() }
@@ -177,5 +177,16 @@ fun LevelMeter(peak: Int, active: Boolean) {
             drawLine(if (h > 0.9f) Coral else if (h > 0f) accent else Line,
                 Offset(x, center.y - radius), Offset(x, center.y + radius), gap * 0.53f, StrokeCap.Round)
         }
+    }
+}
+
+@Composable
+internal fun PhoenixGlow() {
+    val accent = Accent
+    Canvas(Modifier.fillMaxSize()) {
+        val top = Offset(size.width * .94f, -size.height * .09f)
+        val bottom = Offset(size.width * .1f, size.height * 1.08f)
+        drawRect(Brush.radialGradient(listOf(accent.copy(.34f), Color(0x33DE3319), Color.Transparent), top, size.width * 1.13f))
+        drawRect(Brush.radialGradient(listOf(Color(0x66F73712), Color.Transparent), bottom, size.width * .9f))
     }
 }

@@ -52,6 +52,13 @@ class NativeEngine {
         require(fresh != 0 && fresh != handle);
         require(api.voice(handle) == -1 && api.voice(fresh) == 0);
         api.destroy(fresh);
+        long recorder = api.create(2);
+        require(recorder != 0);
+        for (int i = 0; i < 960; i += 2) input.putShort(i, (short) 4000);
+        require(api.process(recorder, input, output) == 4000);
+        require(api.process(recorder, input, output) == 4000);
+        require(Math.abs(output.getShort(318) - 4000) < 5 && output.getShort(320) == 0);
+        api.destroy(recorder);
         System.out.println("JNI smoke test passed");
     }
 }

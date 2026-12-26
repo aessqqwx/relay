@@ -15,7 +15,7 @@ class Whisper(private val assets: AssetManager, private val report: (Int) -> Uni
     private val id = counter.incrementAndGet()
     private val parts = mutableListOf<Fragment>()
     private var duration = 0
-    private external fun decode(assets: AssetManager, samples: ShortArray, token: Long): Boolean
+    private external fun decode(assets: AssetManager, samples: ShortArray, token: Long, russian: Boolean): Boolean
     private external fun cancel(token: Long)
 
     @Keep
@@ -23,9 +23,9 @@ class Whisper(private val assets: AssetManager, private val report: (Int) -> Uni
 
     fun stop() = cancel(id)
 
-    fun transcribe(samples: ShortArray): List<Fragment> = synchronized(lock) {
+    fun transcribe(samples: ShortArray, russian: Boolean): List<Fragment> = synchronized(lock) {
         duration = samples.size / SAMPLES_PER_MS
-        if (decode(assets, samples, id)) parts.toList() else emptyList()
+        if (decode(assets, samples, id, russian)) parts.toList() else emptyList()
     }
 
     @Keep
