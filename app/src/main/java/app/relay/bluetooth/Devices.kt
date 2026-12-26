@@ -1,6 +1,7 @@
 package app.relay.bluetooth
 
 import android.Manifest
+import app.relay.audio.isLiveMode
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
@@ -77,9 +78,13 @@ class Selection(context: Context) {
     val address get() = saved.getString("address", null)
     var manual: Output? = null
         private set
-    var classroom: Boolean
-        get() = saved.getBoolean("classroom", false)
-        set(value) { saved.edit().putBoolean("classroom", value).apply() }
+    var mode: Int
+        get() = saved.getInt("mode", if (saved.getBoolean("classroom", false)) 1 else 0)
+            .takeIf(::isLiveMode) ?: 0
+        set(value) {
+            require(isLiveMode(value))
+            saved.edit().putInt("mode", value).apply()
+        }
 
     fun select(address: String?, route: Output? = null) {
         saved.edit().putString("address", address).apply()

@@ -101,4 +101,67 @@ class ServiceSessionTest {
         assertEquals(R.string.permission_error, session.current.error)
         assertTrue(session.reservePractice())
     }
+
+    @Test fun muteDropsPendingAudioAndResumeRechecksPort() {
+        begin()
+        val old = session.generation
+        val oldSession = session.sessionId
+        session.update(old, Meter(128, 0, 0, 70))
+        assertTrue(session.mute(true))
+        assertTrue(session.current.muted)
+        assertEquals(time, session.current.startedAt)
+        assertFalse(session.mute(true))
+        assertFalse(session.reservePractice())
+        assertNull(session.current.meter)
+        session.update(old, Meter(255, 0, 0, 70))
+        assertNull(session.current.meter)
+        session.waitForHeadset()
+        assertTrue(session.current.muted)
+        assertEquals(Phase.Running, session.current.phase)
+        assertTrue(session.mute(false))
+        assertTrue(session.owns(oldSession))
+        assertFalse(session.current.muted)
+        assertEquals(Phase.Starting, session.current.phase)
+        session.running(old, 99)
+        assertEquals(Phase.Starting, session.current.phase)
+        assertFalse(session.confirmsStart(devices(pods.copy(id = 33))))
+        assertTrue(session.confirmsStart(devices(pods)))
+        session.running(session.generation, 100)
+        assertEquals(Phase.Running, session.current.phase)
+    }
+
+    @Test fun liveModesSurviveMuteAndReconnectAndExcludeRecorder() {
+        assertFalse(session.start(pods, 2))
+        assertTrue(session.start(pods, 3))
+        session.running(session.generation, time)
+        assertFalse(session.configure(2))
+        assertEquals(3, session.current.mode)
+        session.mute(true)
+        assertTrue(session.configure(1))
+        assertTrue(session.mute(false))
+        session.running(session.generation, time)
+        assertEquals(1, session.current.mode)
+        session.waitForHeadset()
+        assertEquals(1, session.current.mode)
+        assertTrue(session.configure(3))
+        assertTrue(session.resume(pods.copy(id = 111)))
+        assertEquals(3, session.current.mode)
+        assertFalse(session.mute(true))
+    }
+
+    @Test fun stopWhileMutedNeverReopensMic() {
+        begin()
+        session.mute(true)
+        val token = session.generation
+        session.stopping()
+        assertFalse(session.mute(false))
+        assertFalse(session.configure(3))
+        assertFalse(session.start(pods))
+        session.finish()
+        assertFalse(session.mute(false))
+        begin()
+        assertFalse(session.current.muted)
+        session.update(token, Meter(255, 0, 0, 70))
+        assertNull(session.current.meter)
+    }
 }

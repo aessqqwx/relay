@@ -19,6 +19,9 @@ class PlayerService : Service() {
             owner = player
             checkNotNull(app.startForegroundService(Intent(app, PlayerService::class.java)))
         }
+        fun refreshControls() {
+            owner?.let { runCatching { current?.remote?.player(it) } }
+        }
         fun refresh(player: Practice) {
             if (owner === player) current?.publish(player)
         }
@@ -26,12 +29,14 @@ class PlayerService : Service() {
             if (owner !== player) return
             owner = null
             current?.apply {
+                remote.dismiss()
                 media.isActive = false
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
         }
     }
+    private val remote by lazy { app.relay.ui.Remote(this) }
     private val session = System.nanoTime()
     private lateinit var media: MediaSession
     override fun onBind(intent: Intent?): IBinder? = null
@@ -45,7 +50,8 @@ class PlayerService : Service() {
             override fun onPlay() { owner?.pause(false) }
             override fun onPause() { owner?.pause(true) }
             override fun onStop() { owner?.stop() }
-            override fun onSkipToNext() { owner?.advance(false) }
+            override fun onSkipToNext() { owner?.stepLine(1) }
+            override fun onSkipToPrevious() { owner?.stepLine(-1) }
             override fun onRewind() { owner?.jump(-10000) }
             override fun onFastForward() { owner?.jump(10000) }
         })
@@ -74,6 +80,7 @@ class PlayerService : Service() {
     }
 
     private fun publish(player: Practice) {
+        runCatching { remote.player(player) }
         val paused = player.paused
         val title = if (player.whole) "Запись целиком" else "Строка ${player.index + 1} из ${player.parts.size}"
         val status = if (player.waiting) "Пауза для ответа" else "Relay"
@@ -82,7 +89,7 @@ class PlayerService : Service() {
         val actions = PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
             (if (paused) PlaybackState.ACTION_PLAY else PlaybackState.ACTION_PAUSE) or
             (if (player.whole) PlaybackState.ACTION_REWIND or PlaybackState.ACTION_FAST_FORWARD else 0L) or
-            (if (player.waiting) PlaybackState.ACTION_SKIP_TO_NEXT else 0L)
+            (if (!player.whole) PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS else 0L)
         media.setPlaybackState(PlaybackState.Builder().setActions(actions)
             .setState(if (paused) PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING,
                 PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (paused) 0f else 1f).build())
@@ -109,6 +116,7 @@ class PlayerService : Service() {
             current = null
             if (media.isActive) owner?.stop()
         }
+        remote.dismiss()
         media.release()
         super.onDestroy()
     }

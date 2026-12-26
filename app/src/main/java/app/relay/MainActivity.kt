@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.*
 import android.provider.Settings
 import android.widget.Toast
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -45,7 +46,7 @@ class MainActivity : ComponentActivity() {
     private var volume by mutableIntStateOf(0)
     private val minVolume by lazy { audio.getStreamMinVolume(AudioManager.STREAM_MUSIC) }
     private val maxVolume by lazy { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
-    private var classroom by mutableStateOf(false)
+    private var mode by mutableIntStateOf(0)
     private var screen by mutableStateOf(Page.Home)
     private var returnTo by mutableStateOf(Page.Home)
     private var missing by mutableStateOf<PermissionStep?>(null)
@@ -107,7 +108,7 @@ class MainActivity : ComponentActivity() {
             motion = lookPrefs.getBoolean("motion", true),
             blur = lookPrefs.getBoolean("blur", true),
         )
-        classroom = selection.classroom
+        mode = selection.mode
         selectedAddress = selection.address
         checkAccess()
         screen = when {
@@ -118,8 +119,8 @@ class MainActivity : ComponentActivity() {
         }
         returnTo = Page.valueOf(savedInstanceState?.getString("return") ?: "Home")
         if (!BuildConfig.PRACTICE) {
-            if (screen == Page.Practice) screen = Page.Home
-            if (returnTo == Page.Practice) returnTo = Page.Home
+            if (screen == Page.Practice || screen == Page.Library) screen = Page.Home
+            if (returnTo == Page.Practice || returnTo == Page.Library) returnTo = Page.Home
         }
         test = RelayService.controller.current.active && savedInstanceState?.getBoolean("test") == true
         practicePermission = savedInstanceState?.getBoolean("practicePermission") == true
@@ -129,23 +130,25 @@ class MainActivity : ComponentActivity() {
         // Even while in another app, a manually selected port can disappear and
         // its system ID can be reused. Invalidate it without querying in background.
         audio.registerAudioDeviceCallback(callback, main)
+        if (savedInstanceState == null) incoming(intent)
         setContent {
             val state by RelayService.controller.state.collectAsStateWithLifecycle()
+            LaunchedEffect(state.active) { if (!state.active) mode = selection.mode }
             RelayApp(
                 appearance = look, onAppearance = ::saveAppearance,
                 bluetoothAllowed = bluetoothAllowed, micAllowed = micAllowed, noticesAllowed = noticesAllowed,
                 systemSettings = ::applicationSettings,
                 source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aessqqwx/relay"))) },
                 page = screen, navigate = ::navigate, step = missing, denied = denied,
-                practiceAccess = returnTo == Page.Practice,
+                practiceAccess = returnTo == Page.Practice || returnTo == Page.Library,
                 request = ::ask, settings = ::appSettings,
                 devices = devices, selectedAddress = selectedAddress,
                 selected = output, pick = ::choose,
                 bluetooth = { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
-                session = state, test = test, toggle = ::toggle, classroom = classroom,
-                setClass = {
-                    classroom = it
-                    selection.classroom = it
+                session = state, test = test, toggle = ::toggle, mode = if (state.active) state.mode else mode,
+                setMode = {
+                    mode = it
+                    selection.mode = it
                     RelayService.configure(it)
                 },
                 volume = volume, minVolume = minVolume, maxVolume = maxVolume,
@@ -161,6 +164,59 @@ class MainActivity : ComponentActivity() {
                 },
             )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incoming(intent)
+    }
+
+    private fun incoming(intent: Intent) {
+        if (intent.action == "app.relay.OPEN_LIVE") {
+            if (screen != Page.Welcome && !practice.busy) navigate(Page.Home)
+            return
+        }
+        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        val value = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
+        if (!BuildConfig.PRACTICE || RelayService.controller.current.active || value.isNullOrBlank() ||
+            !practice.receiveSharedText(value)) {
+            report(R.string.share_busy)
+            return
+        }
+        // Never start audio or mark onboarding complete on an external intent.
+        screen = Page.Practice
+    }
+
+    private var heldKey = 0
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN)
+            return super.onKeyDown(keyCode,event)
+        if (event.repeatCount == 0 && practice.background && !practice.whole &&
+            screen == Page.Practice && getSharedPreferences("controls", MODE_PRIVATE).getBoolean("keys", false)) {
+            heldKey = keyCode
+            event.startTracking()
+        }
+        if (kotlin.math.abs(heldKey) == keyCode) return true
+        return super.onKeyDown(keyCode,event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (heldKey != 0 && heldKey == keyCode) {
+            practice.stepLine(if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
+            heldKey = -keyCode
+            return true
+        }
+        return super.onKeyLongPress(keyCode,event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (heldKey == 0 || kotlin.math.abs(heldKey) != keyCode) return super.onKeyUp(keyCode,event)
+        if (heldKey > 0 && !event.isCanceled) runCatching {
+            val direction = if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+        }
+        heldKey = 0
+        return true
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -184,6 +240,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        mode = selection.mode
+        RelayService.refreshControls()
+        if (practice.background) app.relay.practice.PlayerService.refresh(practice)
         checkAccess()
         refreshDevices()
         readVolume()
@@ -194,6 +253,7 @@ class MainActivity : ComponentActivity() {
         deviceQuery?.cancel()
         contentResolver.unregisterContentObserver(volumeObserver)
         unregisterReceiver(receiver)
+        heldKey = 0
         super.onStop()
     }
 
@@ -234,10 +294,10 @@ class MainActivity : ComponentActivity() {
             lookPrefs.edit().putBoolean("onboarded",true).apply()
             returnTo = Page.Home
         }
-        if (to == Page.Practice && RelayService.controller.current.active) return
+        if ((to == Page.Practice || to == Page.Library) && RelayService.controller.current.active) return
         if (screen == Page.Practice && to != screen) practice.leaveScreen()
         if (to == Page.Devices || to == Page.Access) {
-            if (screen == Page.Home || screen == Page.Practice) returnTo = screen
+            if (screen == Page.Home || screen == Page.Practice || screen == Page.Library) returnTo = screen
             denied = false
             if (to == Page.Devices && !allowed(Manifest.permission.BLUETOOTH_CONNECT)) {
                 screen = Page.Access
@@ -261,7 +321,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (screen == Page.Access) {
-            if (returnTo == Page.Practice && allowed(Manifest.permission.BLUETOOTH_CONNECT)) screen = Page.Devices
+            if ((returnTo == Page.Practice || returnTo == Page.Library) && allowed(Manifest.permission.BLUETOOTH_CONNECT)) screen = Page.Devices
             else if (missing == null) screen = if (output != null) returnTo else Page.Devices
         } else if (screen == Page.Devices && missing == PermissionStep.Bluetooth) {
             screen = Page.Access
@@ -311,7 +371,7 @@ class MainActivity : ComponentActivity() {
         if (missing != null) return navigate(Page.Access)
         val target = output ?: return navigate(Page.Devices)
         test = check
-        RelayService.start(this, target, classroom)
+        RelayService.start(this, target, selection.mode)
     }
 
     private fun readVolume() {

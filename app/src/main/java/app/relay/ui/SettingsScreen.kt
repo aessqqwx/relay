@@ -58,6 +58,8 @@ fun SettingsScreen(
     onPrivacy: () -> Unit,
     onSource: () -> Unit,
     setup: () -> Unit,
+    school: () -> Unit,
+    controls: () -> Unit,
 ) = Body {
     Title(label(R.string.prefs_title))
     var search by rememberSaveable { mutableStateOf("") }
@@ -66,21 +68,23 @@ fun SettingsScreen(
         leadingIcon={ Icon(Icons.Default.Search,null) },placeholder={ Text("Поиск в настройках") },
         shape=RoundedCornerShape(24.dp))
     val entries = listOf(
-        Triple("Начальная настройка","Класс, четверть и расписание",Icons.Default.DateRange),
+        Triple("Начальная настройка","Повторить приветствие и выбор класса",Icons.Default.Person),
         Triple("Внешний вид","Цвет, размер текста, снег и размытие",Icons.Default.Edit),
         Triple("Производительность","Анимации и частота экрана до 120 Гц",Icons.Default.Settings),
         Triple("Разрешения","Bluetooth, микрофон, уведомления",Icons.Default.Lock),
         Triple("Конфиденциальность","Файлы и данные на устройстве",Icons.Default.Info),
-        Triple("Исходный код","GitHub · Relay ${BuildConfig.VERSION_NAME}",Icons.Default.Share)
+        Triple("Исходный код","GitHub · Relay ${BuildConfig.VERSION_NAME}",Icons.Default.Share),
+        Triple("Учёба","Оценки, расписание и справочник",Icons.Default.DateRange),
+        Triple("Управление","Мини-пульт, вибрация, кнопки, батарея и XOS",Icons.Default.PlayArrow)
     )
-    val matches=entries.indices.filter { (entries[it].first+" "+entries[it].second).contains(search.trim(),true) }
+    val matches=listOf(7,1,2,6,0,3,4,5).filter { (entries[it].first+" "+entries[it].second).contains(search.trim(),true) }
     if (matches.isEmpty()) Detail("Такой настройки нет")
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         for (i in matches) {
             val (title,subtitle,icon)=entries[i]
             val opened = expanded == title
-            val top = if (i == matches.first() || i == 3) 26.dp else 6.dp
-            val bottom = if (i == matches.last() || i == 2) 26.dp else 6.dp
+            val top = if (i == matches.first() || i == 3 || i == 6) 26.dp else 6.dp
+            val bottom = if (i == matches.last() || i == 2 || i == 0) 26.dp else 6.dp
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top,top,bottom,bottom)).background(Plate)) {
                 Row(Modifier.fillMaxWidth().clickable {
                     when(i) {
@@ -88,6 +92,8 @@ fun SettingsScreen(
                         3 -> onPermissions()
                         4 -> onPrivacy()
                         5 -> onSource()
+                        6 -> school()
+                        7 -> controls()
                         else -> expanded = if (opened) "" else title
                     }
                 }.padding(16.dp),verticalAlignment=Alignment.CenterVertically,

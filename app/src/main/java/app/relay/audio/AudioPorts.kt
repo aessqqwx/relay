@@ -109,6 +109,11 @@ class Headphones(private val manager: AudioManager, private val route: Output, p
             silence()
         }
     }
+    private val devices = object : AudioDeviceCallback() {
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            if (removed.any { it.id == route.id }) silence()
+        }
+    }
     private val zeros = ShortArray(rate / 100)
     var framesQueued = 0L
         private set
@@ -126,7 +131,9 @@ class Headphones(private val manager: AudioManager, private val route: Output, p
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY).build()
         check(track.setVolume(0f) == AudioTrack.SUCCESS)
         if (!track.setPreferredDevice(selected)) throw AudioFault(R.string.route_error)
-        track.addOnRoutingChangedListener(listener, Handler(Looper.getMainLooper()))
+        val main = Handler(Looper.getMainLooper())
+        track.addOnRoutingChangedListener(listener, main)
+        manager.registerAudioDeviceCallback(devices, main)
         track.play()
         check(track.playState == AudioTrack.PLAYSTATE_PLAYING)
     }
@@ -136,7 +143,20 @@ class Headphones(private val manager: AudioManager, private val route: Output, p
         return current.matches(route)
     }
 
-    fun verified() = matches() && !invalidated
+    fun verified() = !invalidated && matches() && !invalidated
+
+    fun checkAvailable() {
+        if (invalidated) throw AudioFault(R.string.lost)
+    }
+
+    // Android may report no routedDevice for an intentionally paused AudioTrack.
+    // Still watch the physical device and verify it again with zero gain on resume.
+    fun pausePlayback() {
+        armed = false
+        checkAvailable()
+        check(track.setVolume(0f) == AudioTrack.SUCCESS)
+        track.pause()
+    }
 
     fun prime() {
         val count = track.write(zeros, 0, zeros.size, AudioTrack.WRITE_NON_BLOCKING)
@@ -154,17 +174,21 @@ class Headphones(private val manager: AudioManager, private val route: Output, p
         }
     }
 
+    // Terminal. A stop during waitForRoute/unmute must never reopen the queue.
     fun silence() {
-        if (::track.isInitialized) runCatching { track.setVolume(0f) }
+        invalidated = true
+        if (!::track.isInitialized) return
+        armed = false
+        runCatching { track.setVolume(0f) }
+        runCatching { track.pause() }
+        runCatching { track.flush() }
     }
 
     override fun close() {
         if (!::track.isInitialized) return
-        armed = false
         silence()
+        runCatching { manager.unregisterAudioDeviceCallback(devices) }
         runCatching { track.removeOnRoutingChangedListener(listener) }
-        runCatching { track.pause() }
-        runCatching { track.flush() }
         track.release()
     }
 }
@@ -173,6 +197,7 @@ fun waitForRoute(active: () -> Boolean, phones: Headphones?, mic: PhoneMic?) {
     val end = SystemClock.elapsedRealtime() + 3000
     val discard = ShortArray(FRAME)
     while (active()) {
+        phones?.checkAvailable()
         val micReady = mic == null || mic.verified()
         if (mic != null) {
             for (attempt in 1..8) {

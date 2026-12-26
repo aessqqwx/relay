@@ -1,10 +1,9 @@
 package app.relay.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +26,6 @@ import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.relay.R
-import kotlin.math.*
 
 @OptIn(ExperimentalTextApi::class)
 private val montserrat = FontFamily(listOf(400, 500, 600, 700, 800, 900).map {
@@ -48,7 +46,7 @@ val Ink = Color(0xff0D0D0F)
 val Paper = Color(0xfff0efe7)
 val Accent: Color
     @Composable get() = MaterialTheme.colorScheme.primary
-val Faint = Color(0xffa4aba8)
+val Faint = Color(0xffb6b7b6)
 val Plate = Color(0xff202024)
 val Line = Color(0xff333337)
 val Coral = Color(0xffff9e88)
@@ -62,11 +60,19 @@ fun relayColors(accent: Color) = darkColorScheme(
 
 @Composable
 fun Body(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().drawWithContent {
+        drawContent()
+        if (scroll.canScrollForward) {
+            val h = 22.dp.toPx()
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(.94f)), size.height-h, size.height),
+                Offset(0f,size.height-h), Size(size.width,h))
+        }
+    }.verticalScroll(scroll).padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(2.dp))
         content()
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(20.dp))
     }
 }
 
@@ -84,6 +90,7 @@ fun Detail(text: String, color: Color = Faint) {
 fun Primary(label: String, enabled: Boolean = true, stop: Boolean = false, click: () -> Unit) {
     Button(onClick = click, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
         shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(
+            disabledContentColor = Color(0xffbebbb6), disabledContainerColor = Plate,
             containerColor = if (stop) Coral else Accent, contentColor = Ink)) {
         if (stop) Spacer(Modifier.padding(end = 10.dp).size(12.dp).background(Ink, RoundedCornerShape(3.dp)))
         Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -153,40 +160,12 @@ internal fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Uni
 }
 
 @Composable
-fun LevelMeter(peak: Int, active: Boolean) {
-    val level = if (active && peak > 0) ((20 * log10(peak / 32768.0) + 60) / 60).toFloat().coerceIn(0f, 1f) else 0f
-    val current by animateFloatAsState(level, tween(if (LocalMotion.current) 90 else 0), label = "meter")
-    val accessibility = stringResource(R.string.level)
-    val accent = Accent
-    val history = remember(active) { mutableStateListOf<Float>() }
-    LaunchedEffect(peak, active) {
-        if (active) {
-            history.add(level)
-            if (history.size > 49) history.removeAt(0)
-        }
-    }
-    Canvas(Modifier.fillMaxWidth().height(38.dp).semantics {
-        contentDescription = accessibility
-        progressBarRangeInfo = ProgressBarRangeInfo(level, 0f..1f)
-    }) {
-        val gap = size.width / 49
-        repeat(49) { i ->
-            val x = gap * (i + 0.5f)
-            val h = if (i == 48) current else history.getOrNull(history.size - 49 + i) ?: 0f
-            val radius = 1.dp.toPx() + h * size.height * 0.46f
-            drawLine(if (h > 0.9f) Coral else if (h > 0f) accent else Line,
-                Offset(x, center.y - radius), Offset(x, center.y + radius), gap * 0.53f, StrokeCap.Round)
-        }
-    }
-}
-
-@Composable
 internal fun PhoenixGlow() {
     val accent = Accent
     Canvas(Modifier.fillMaxSize()) {
         val top = Offset(size.width * .94f, -size.height * .09f)
         val bottom = Offset(size.width * .1f, size.height * 1.08f)
-        drawRect(Brush.radialGradient(listOf(accent.copy(.34f), Color(0x33DE3319), Color.Transparent), top, size.width * 1.13f))
+        drawRect(Brush.radialGradient(listOf(accent.copy(.26f), Color(0x28DE3319), Color.Transparent), top, size.width * 1.13f))
         drawRect(Brush.radialGradient(listOf(Color(0x66F73712), Color.Transparent), bottom, size.width * .9f))
     }
 }

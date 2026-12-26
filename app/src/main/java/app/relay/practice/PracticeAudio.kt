@@ -90,8 +90,26 @@ suspend fun playPart(manager: AudioManager, route: Output, pcm: ShortArray, from
         // Android may otherwise wait forever for a full buffer on short edited clips.
         val frames = until - from
         if (frames < output.track.startThresholdInFrames) output.track.setStartThresholdInFrames(frames)
-        while (paused() && !seeking()) delay(50)
+        suspend fun awaitResume() {
+            while (paused() && !seeking()) {
+                output.checkAvailable()
+                delay(50)
+            }
+        }
+        awaitResume()
         if (seeking()) return
+        // At most 70 ms of lead-in per fresh playback. Never keep a background
+        // stream alive. Position and end calculations exclude all priming frames.
+        val primeDeadline = SystemClock.elapsedRealtime() + 1000
+        while (output.framesQueued < 70L * SAMPLES_PER_MS) {
+            context.ensureActive()
+            if (seeking()) return
+            if (!output.verified()) throw AudioFault(R.string.lost)
+            if (SystemClock.elapsedRealtime() >= primeDeadline) throw AudioFault(R.string.audio_error)
+            val previous = output.framesQueued
+            output.prime()
+            if (output.framesQueued == previous) delay(3)
+        }
         output.unmute()
         var cursor = from
         var lastPosition = -100
@@ -107,10 +125,10 @@ suspend fun playPart(manager: AudioManager, route: Output, pcm: ShortArray, from
         var deadline = SystemClock.elapsedRealtime() + 2000
         suspend fun checkPause() {
             if (!paused()) return
-            output.track.pause()
-            while (paused() && !seeking()) delay(50)
+            output.pausePlayback()
+            awaitResume()
             if (seeking()) return
-            output.track.setVolume(0f)
+            output.checkAvailable()
             output.track.play()
             if (!output.verified()) throw AudioFault(R.string.lost)
             output.unmute()

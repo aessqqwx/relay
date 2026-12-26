@@ -1,6 +1,6 @@
 mod dsp;
 
-use dsp::{Engine, BYTES};
+use dsp::{Engine, LiveMode, BYTES};
 use jni::{
     objects::{JByteBuffer, JMethodID, JObject},
     signature::{Primitive, ReturnType},
@@ -38,7 +38,7 @@ pub extern "system" fn Java_app_relay_audio_NativeEngine_create(
 ) -> i64 {
     catch_unwind(move || {
         SLOT.with_borrow_mut(|slot| {
-            if slot.is_some() || !matches!(mode, 0..=2) {
+            if slot.is_some() {
                 return 0;
             }
             // Resolve once, outside the audio loop. Buffer belongs to the boot
@@ -54,8 +54,10 @@ pub extern "system" fn Java_app_relay_audio_NativeEngine_create(
                 id,
                 if mode == 2 {
                     Engine::recorder()
+                } else if let Some(live) = LiveMode::from_id(mode) {
+                    Engine::new(live)
                 } else {
-                    Engine::new(mode == 1)
+                    return 0;
                 },
             ));
             id
@@ -138,11 +140,11 @@ pub extern "system" fn Java_app_relay_audio_NativeEngine_reset(
     handle: i64,
     mode: i32,
 ) -> i32 {
-    if !matches!(mode, 0 | 1) {
+    let Some(mode) = LiveMode::from_id(mode) else {
         return -1;
-    }
+    };
     with_engine(handle, |engine| {
-        engine.reset(mode == 1);
+        engine.reset(mode);
         0
     })
 }

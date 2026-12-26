@@ -2,21 +2,31 @@ package app.relay.session
 
 import android.Manifest
 import android.app.*
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.*
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.*
 import androidx.core.app.ServiceCompat
 import app.relay.MainActivity
 import app.relay.R
 import app.relay.audio.*
+import app.relay.controls.Haptics
 import app.relay.bluetooth.*
 
 private const val CHANNEL = "live"
 private const val START = "app.relay.START"
 private const val STOP = "app.relay.STOP"
 private const val SESSION = "session"
+private const val TOKEN = "generation"
+private const val MUTE = "app.relay.MUTE"
+private const val UNMUTE = "app.relay.UNMUTE"
+private const val CLEAN = "app.relay.CLEAN"
+private const val NORMAL = "app.relay.NORMAL"
 private const val NOTICE = 17
 
 fun Context.notificationsReady(): Boolean {
@@ -30,11 +40,9 @@ class RelayService : Service() {
     companion object {
         internal val controller = SessionController(SystemClock::elapsedRealtime)
         private var owner: RelayService? = null
-        private var mode = false
 
-        fun start(context: Context, target: Output, classroom: Boolean) {
-            if (!controller.start(target)) return
-            mode = classroom
+        fun start(context: Context, target: Output, mode: Int) {
+            if (!controller.start(target, mode)) return
             try {
                 val intent = Intent(context, RelayService::class.java)
                     .setAction(START).putExtra(SESSION, controller.sessionId)
@@ -50,9 +58,19 @@ class RelayService : Service() {
             owner?.shutdown() ?: controller.stopping()
         }
 
-        fun configure(classroom: Boolean) {
-            mode = classroom
-            owner?.worker?.classroom = classroom
+        fun configure(mode: Int) {
+            if (!controller.configure(mode)) return
+            owner?.apply {
+                Selection(this).mode = mode
+                worker?.requestedMode = mode
+                updateNotification(status())
+            }
+        }
+
+        fun mute(value: Boolean) { owner?.pauseLive(value) }
+
+        fun refreshControls() {
+            owner?.apply { runCatching { remote.live(controller.current) } }
         }
     }
 
@@ -65,6 +83,63 @@ class RelayService : Service() {
     private var stopReason = 0
     private var portReturned = false
     private var destroyed = false
+    private var recovering = false
+    private val remote by lazy { app.relay.ui.Remote(this) }
+    private var media: MediaSession? = null
+    private val noisy = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (owner === this@RelayService && intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY &&
+                controller.current.phase == Phase.Running) disconnected()
+        }
+    }
+
+    private fun pauseLive(value: Boolean) {
+        if (!controller.mute(value)) return
+        if (value) {
+            worker?.stop()
+            releaseFocus()
+        }
+        if (!updateNotification(status())) return
+        // Resume can arrive before the previous worker has finished closing. In
+        // that case its completion callback resumes us after releasing both ports.
+        if (!value && worker == null) startIfReady()
+    }
+
+    private fun startIfReady() {
+        if (!accessReady()) return
+        try {
+            if (controller.confirmsStart(mediaDevices())) open(checkNotNull(controller.current.route))
+            else shutdown(R.string.lost)
+        } catch (_: SecurityException) {
+            shutdown(R.string.permission_error)
+        } catch (_: RuntimeException) {
+            shutdown(R.string.service_error)
+        }
+    }
+
+    private fun status(): Int = when (controller.current.phase) {
+        Phase.Starting -> R.string.starting
+        Phase.Reconnecting -> R.string.reconnecting
+        Phase.Running -> if (controller.current.muted) R.string.live_paused else R.string.running
+        else -> R.string.stopping
+    }
+
+    private fun publishControls() {
+        refreshControls()
+        val state = controller.current
+        val playing = !state.muted
+        media?.apply {
+            isActive = state.phase == Phase.Running
+            if (isActive) {
+                val actions = PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                    (if (playing) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY)
+                setPlaybackState(PlaybackState.Builder().setActions(actions)
+                    .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                        PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f)
+                    .build())
+            }
+        }
+    }
 
     private val timeout = Runnable {
         if (owner === this && controller.reconnectExpired()) shutdown(R.string.reconnect_error)
@@ -126,18 +201,29 @@ class RelayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val session = intent?.getLongExtra(SESSION, 0) ?: 0L
-        if (!controller.owns(session)) {
+        if (intent == null || !controller.owns(session)) {
             if (!controller.current.active) stopSelfResult(startId)
             return START_NOT_STICKY
         }
-        if (intent?.action == STOP) {
+        if (intent.action == STOP) {
             stop()
             return START_NOT_STICKY
         }
-        if (intent?.action != START || owner != null) return START_NOT_STICKY
+        if (intent.action != START || owner != null) {
+            if (owner === this && intent.getLongExtra(TOKEN, -1) == controller.generation) {
+                when (intent.action) {
+                    MUTE -> pauseLive(true)
+                    UNMUTE -> pauseLive(false)
+                    CLEAN -> configure(1)
+                    NORMAL -> configure(0)
+                }
+            }
+            return START_NOT_STICKY
+        }
 
         owner = this
         stopReason = 0
+        recovering = false
         try {
             notifications.createNotificationChannel(
                 NotificationChannel(CHANNEL, getString(R.string.live), NotificationManager.IMPORTANCE_LOW)
@@ -146,12 +232,20 @@ class RelayService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             if (controller.current.phase == Phase.Stopping) {
                 shutdown()
-            } else if (accessReady()) {
+            } else {
                 watchDevices(session)
-                if (controller.confirmsStart(mediaDevices())) {
-                    main.postDelayed(checkPermission, 2000)
-                    open(checkNotNull(controller.current.route))
-                } else shutdown(R.string.lost)
+                val noisyFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisy, noisyFilter, RECEIVER_NOT_EXPORTED)
+                else registerReceiver(noisy, noisyFilter)
+                media = MediaSession(this, "Relay voice")
+                media?.setCallback(object : MediaSession.Callback() {
+                    override fun onPause() { if (controller.owns(session)) pauseLive(true) }
+                    override fun onPlay() { if (controller.owns(session)) pauseLive(false) }
+                    override fun onStop() { if (controller.owns(session)) shutdown() }
+                }, main)
+                publishControls()
+                main.postDelayed(checkPermission, 2000)
+                startIfReady()
             }
         } catch (_: SecurityException) {
             shutdown(R.string.permission_error)
@@ -165,23 +259,41 @@ class RelayService : Service() {
         val immutable = PendingIntent.FLAG_IMMUTABLE
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), immutable)
         val session = controller.sessionId
-        val stopIntent = Intent(this, RelayService::class.java).setAction(STOP)
-            .setIdentifier(session.toString()).putExtra(SESSION, session)
-        val stop = PendingIntent.getService(this, 0, stopIntent, immutable)
-        return Notification.Builder(this, CHANNEL)
+        val state = controller.current
+        val token = controller.generation
+        fun command(action: String): PendingIntent {
+            val intent = Intent(this, RelayService::class.java).setAction(action)
+                .setIdentifier("$session.$token").putExtra(SESSION, session).putExtra(TOKEN, token)
+            return PendingIntent.getService(this, 0, intent, immutable)
+        }
+        val modeName = when (state.mode) {
+            1 -> R.string.live_noise
+            3 -> R.string.live_whisper
+            else -> R.string.live_normal
+        }
+        val stop = command(STOP)
+        val note = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.signal).setContentTitle(getString(textId))
-            .setContentText(controller.current.route?.name ?: "Relay")
+            .setContentText("${state.route?.name ?: "Relay"} · ${getString(modeName)}")
             .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open)
             .setDeleteIntent(stop)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
-            .build()
+        if (state.phase == Phase.Running) {
+            val pause = if (state.muted) R.string.live_continue else R.string.live_pause
+            val clean = if (state.mode == 1) R.string.clean_off else R.string.clean_on
+            note.addAction(Notification.Action.Builder(null, getString(pause),
+                command(if (state.muted) UNMUTE else MUTE)).build())
+            note.addAction(Notification.Action.Builder(null, getString(clean),
+                command(if (state.mode == 1) NORMAL else CLEAN)).build())
+        }
+        return note.addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build()).build()
     }
 
     private fun updateNotification(textId: Int): Boolean {
         try {
             if (notificationsReady()) {
                 notifications.notify(NOTICE, notice(textId))
+                publishControls()
                 return true
             }
         } catch (_: RuntimeException) {
@@ -202,11 +314,12 @@ class RelayService : Service() {
             return
         }
         lateinit var transport: LiveTransport
-        transport = LiveTransport(audio, target, mode, running = {
+        transport = LiveTransport(audio, target, controller.current.mode, running = {
             main.post {
                 if (owner === this && controller.generation == token) {
                     controller.running(token, SystemClock.elapsedRealtime())
-                    updateNotification(R.string.running)
+                    if (updateNotification(R.string.running) && recovering) Haptics.restored(this)
+                    recovering = false
                 }
             }
         }, meter = { level ->
@@ -223,7 +336,10 @@ class RelayService : Service() {
                             R.string.permission_error, R.string.no_mic, R.string.silenced -> shutdown(problem)
                             else -> tryReconnect()
                         }
-                        Phase.Running -> if (problem == R.string.lost) disconnected() else shutdown(problem)
+                        Phase.Running -> if (!controller.current.muted) {
+                            if (problem == R.string.lost) disconnected() else shutdown(problem)
+                        }
+                        Phase.Starting -> if (controller.generation != token) startIfReady() else shutdown(problem)
                         else -> shutdown(problem)
                     }
                 }
@@ -234,13 +350,16 @@ class RelayService : Service() {
     }
 
     private fun disconnected() {
-        if (controller.current.phase != Phase.Running || controller.reconnectAddress == null) {
+        // Silence immediately, before binder calls for haptics, focus or the notification.
+        worker?.stop()
+        Haptics.lost(this)
+        if (controller.current.phase != Phase.Running || controller.current.muted || controller.reconnectAddress == null) {
             shutdown(R.string.lost)
             return
         }
         portReturned = false
+        recovering = true
         controller.waitForHeadset()
-        worker?.stop()
         releaseFocus()
         if (!updateNotification(R.string.reconnecting)) return
         main.postDelayed(timeout, RECONNECT_MS)
@@ -277,13 +396,19 @@ class RelayService : Service() {
         controller.stopping()
         main.removeCallbacks(timeout)
         main.removeCallbacks(checkPermission)
-        worker?.stop() ?: complete()
+        worker?.stop()
+        runCatching { remote.dismiss() }
+        media?.isActive = false
+        if (worker == null) complete()
     }
 
     private fun complete() {
         releaseFocus()
         devicesChanged?.let { runCatching { audio.unregisterAudioDeviceCallback(it) } }
         devicesChanged = null
+        runCatching { unregisterReceiver(noisy) }
+        media?.release()
+        media = null
         if (!destroyed) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -296,6 +421,7 @@ class RelayService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        runCatching { remote.dismiss() }
         // Keep the worker's completion callback queued. A new Start is admitted only
         // after that callback confirms the microphone and the JNI context are closed.
         shutdown()

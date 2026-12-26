@@ -1,6 +1,7 @@
 package app.relay.session
 
 import app.relay.audio.Meter
+import app.relay.audio.isLiveMode
 import app.relay.bluetooth.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +16,8 @@ data class SessionState(
     val error: Int = 0,
     val startedAt: Long = 0,
     val meter: Meter? = null,
+    val mode: Int = 0,
+    val muted: Boolean = false,
 ) {
     val active get() = phase != Phase.Idle && phase != Phase.Failed
 }
@@ -41,11 +44,28 @@ class SessionController(private val elapsedMillis: () -> Long = { System.nanoTim
 
     fun releasePractice() { practice = false }
 
-    fun start(route: Output): Boolean {
-        if (practice || current.active) return false
+    fun start(route: Output, mode: Int = 0): Boolean {
+        if (practice || current.active || !isLiveMode(mode)) return false
         sessionId++
         generation++
-        snapshots.value = SessionState(Phase.Starting, route)
+        snapshots.value = SessionState(Phase.Starting, route, mode = mode)
+        return true
+    }
+
+    fun configure(mode: Int): Boolean {
+        if (!current.active || current.phase == Phase.Stopping || !isLiveMode(mode)) return false
+        snapshots.value = current.copy(mode = mode)
+        return true
+    }
+
+    // Mute invalidates the old worker. Unmute goes through Starting and a full port check.
+    fun mute(value: Boolean): Boolean {
+        if (current.phase != Phase.Running || value == current.muted) return false
+        generation++
+        snapshots.value = current.copy(
+            phase = if (value) Phase.Running else Phase.Starting,
+            muted = value, meter = null,
+        )
         return true
     }
 
@@ -60,19 +80,19 @@ class SessionController(private val elapsedMillis: () -> Long = { System.nanoTim
 
     fun running(token: Long, time: Long) {
         if (generation == token && current.phase == Phase.Starting) {
-            snapshots.value = current.copy(phase = Phase.Running, startedAt = time)
+            snapshots.value = current.copy(phase = Phase.Running, startedAt = current.startedAt.takeIf { it > 0 } ?: time)
         }
     }
 
     fun update(token: Long, meter: Meter) {
-        if (generation == token && current.phase == Phase.Running) snapshots.value = current.copy(meter = meter)
+        if (generation == token && current.phase == Phase.Running && !current.muted) snapshots.value = current.copy(meter = meter)
     }
 
     fun waitForHeadset() {
-        if (current.phase != Phase.Running) return
+        if (current.phase != Phase.Running || current.muted) return
         waitingSince = elapsedMillis()
         generation++
-        snapshots.value = SessionState(Phase.Reconnecting, current.route)
+        snapshots.value = current.copy(phase = Phase.Reconnecting, meter = null)
     }
 
     val reconnectAddress get() = current.route?.takeUnless { it.manual }?.address?.takeIf { it.isNotBlank() }
@@ -92,7 +112,7 @@ class SessionController(private val elapsedMillis: () -> Long = { System.nanoTim
         val address = reconnectAddress ?: return false
         if (!address.equals(route.address, ignoreCase = true)) return false
         generation++
-        snapshots.value = SessionState(Phase.Starting, route)
+        snapshots.value = current.copy(phase = Phase.Starting, route = route)
         return true
     }
 

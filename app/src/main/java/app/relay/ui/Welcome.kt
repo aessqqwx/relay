@@ -35,7 +35,7 @@ internal fun Welcome(look: Appearance, update: (Appearance) -> Unit, finish: (Bo
                 0 -> Body {
                     Glass(Modifier.fillMaxWidth()) { GlyphField(Modifier.fillMaxWidth().height(160.dp)) }
                     Text("Welcome to Relay",fontSize=40.sp,lineHeight=43.sp,letterSpacing=(-1.8).sp,fontWeight=FontWeight.Black)
-                    Detail("Голосовая связь, чтение по строкам и школьный дневник. Выбери оформление, остальное можно настроить позже.")
+                    Detail("Голосовая связь, чтение по строкам и библиотека. Дневник доступен в настройках. Выбери оформление, остальное можно настроить позже.")
                     Palette(look,update)
                     Setting("Снег","Анимация на фоне",look.snow) { update(look.copy(snow=it)) }
                 }
@@ -67,16 +67,5 @@ internal fun Welcome(look: Appearance, update: (Appearance) -> Unit, finish: (Bo
                 Text(if (step==0) "Пропустить настройку" else "Пропустить")
             }
         }
-    }
-}
-
-@Composable
-internal fun IdleMic() {
-    val ink = Faint
-    val rows = listOf("    .::: .    ","   :#####:.   ","   +##=##+    ","   +##=##+    ",
-        " : +##=##+ :  "," + +#####+ +  "," +  :###:  +  ","  +.     .+   ","   :+++++:    ","      #       ","   .++#++.    ")
-    Box(Modifier.fillMaxWidth(),contentAlignment=androidx.compose.ui.Alignment.Center) {
-        Text(rows.joinToString("\n"),color=ink,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,
-            fontSize=13.sp,lineHeight=11.sp,letterSpacing=0.sp,softWrap=false)
     }
 }

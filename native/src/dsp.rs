@@ -69,10 +69,81 @@ fn recorder_filters_aliases_and_keeps_history() {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LiveMode {
+    Raw,
+    Classroom,
+    Whisper,
+}
+
+impl LiveMode {
+    // ID 2 is reserved for the recorder and is never a live reset target.
+    pub fn from_id(id: i32) -> Option<Self> {
+        match id {
+            0 => Some(Self::Raw),
+            1 => Some(Self::Classroom),
+            3 => Some(Self::Whisper),
+            _ => None,
+        }
+    }
+}
+
+struct QuietSpeech {
+    z1: f32,
+    z2: f32,
+    gain: f32,
+}
+
+impl Default for QuietSpeech {
+    fn default() -> Self {
+        Self {
+            z1: 0.0,
+            z2: 0.0,
+            gain: 1.0,
+        }
+    }
+}
+
+impl QuietSpeech {
+    fn enhance(&mut self, frame: &mut [f32; SAMPLES]) {
+        // Peaking EQ at 2.5 kHz, +2.5 dB, Q = 1, fs = 48 kHz (RBJ biquad).
+        // Keep the unvoiced consonants that speech denoising may attenuate.
+        let mut energy = 0.0;
+        for x in frame.iter_mut() {
+            let y = 1.0407475 * *x + self.z1;
+            self.z1 = 1.6624804 * (y - *x) + self.z2;
+            self.z2 = 0.714905 * *x - 0.75565255 * y;
+            *x = y;
+            energy += y * y;
+        }
+
+        // Use the current 10 ms block, without queuing a lookahead block.
+        // Fade out the boost near the noise floor. Max makeup gain +6 dB,
+        // target RMS about -24 dBFS. Ease in slowly, back off in one block.
+        let rms = (energy / SAMPLES as f32).sqrt();
+        let activity = ((rms - 80.0) / 240.0).clamp(0.0, 1.0);
+        let boost = (2000.0 / rms.max(1.0) - 1.0).clamp(0.0, 1.0);
+        let target = 1.0 + activity * boost;
+        let rate = if target > self.gain {
+            0.095
+        } else if rms < 320.0 {
+            0.15
+        } else {
+            1.0
+        };
+        let delta = rate * (target - self.gain);
+        for (i, x) in frame.iter_mut().enumerate() {
+            *x *= self.gain + delta * ((i + 1) as f32 / SAMPLES as f32);
+        }
+        self.gain += delta;
+    }
+}
+
 pub struct Engine {
     recorder: Option<Recorder>,
     denoiser: Box<DenoiseState<'static>>,
-    class: bool,
+    mode: LiveMode,
+    quiet: QuietSpeech,
     previous: f32,
     high_pass: f32,
     envelope: f32,
@@ -81,35 +152,36 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(class: bool) -> Self {
+    pub fn new(mode: LiveMode) -> Self {
         // easyfft builds its transform plans and scratch buffers lazily, per
         // thread. Run silence on the owning audio thread before Android capture
         // starts, even if the user will enable the classroom filter later.
         let mut denoiser = fresh_filter();
         denoiser.process_frame(&mut [0.0; SAMPLES], &[0.0; SAMPLES]);
-        Self::with_filter(class, denoiser)
+        Self::with_filter(mode, denoiser)
     }
 
     pub fn recorder() -> Self {
-        let mut engine = Self::new(false);
+        let mut engine = Self::new(LiveMode::Raw);
         engine.recorder = Some(Recorder::default());
         engine
     }
 
-    pub fn reset(&mut self, class: bool) {
+    pub fn reset(&mut self, mode: LiveMode) {
         let filter = SPARE
             .try_lock()
             .ok()
             .and_then(|mut slot| slot.take())
             .unwrap_or_else(fresh_filter);
-        *self = Self::with_filter(class, filter);
+        *self = Self::with_filter(mode, filter);
     }
 
-    fn with_filter(class: bool, denoiser: Box<DenoiseState<'static>>) -> Self {
+    fn with_filter(mode: LiveMode, denoiser: Box<DenoiseState<'static>>) -> Self {
         Self {
             recorder: None,
             denoiser,
-            class,
+            mode,
+            quiet: QuietSpeech::default(),
             previous: 0.0,
             high_pass: 0.0,
             envelope: 0.0,
@@ -125,9 +197,14 @@ impl Engine {
             let value = i16::from_le_bytes([bytes[0], bytes[1]]);
             peak = peak.max(i32::from(value).abs());
             let x = f32::from(value);
-            if self.class {
-                // DC blocker, fc = 90 Hz at 48 kHz.
-                self.high_pass = 0.98829 * (self.high_pass + x - self.previous);
+            if self.mode != LiveMode::Raw {
+                // DC blocker, fc = 110 Hz (quiet speech) or 90 Hz at 48 kHz.
+                let pole = if self.mode == LiveMode::Whisper {
+                    0.9857042
+                } else {
+                    0.98829
+                };
+                self.high_pass = pole * (self.high_pass + x - self.previous);
                 self.previous = x;
                 *sample = self.high_pass;
             } else {
@@ -136,13 +213,20 @@ impl Engine {
         }
 
         let mut cleaned = [0f32; SAMPLES];
-        if self.class {
-            self.speech = self.denoiser.process_frame(&mut cleaned, &frame);
-        }
-        let source = if self.class { cleaned } else { frame };
+        let source = match self.mode {
+            LiveMode::Raw => &frame,
+            LiveMode::Classroom => {
+                self.speech = self.denoiser.process_frame(&mut cleaned, &frame);
+                &cleaned
+            }
+            LiveMode::Whisper => {
+                self.quiet.enhance(&mut frame);
+                &frame
+            }
+        };
         for (i, (value, bytes)) in source.iter().zip(output.chunks_exact_mut(2)).enumerate() {
             let mut y = *value;
-            if self.class {
+            if self.mode != LiveMode::Raw {
                 // Envelope attack 10 ms, release 150 ms. Above threshold use a 2:1 ratio.
                 let rate = if y.abs() > self.envelope {
                     0.002081
@@ -174,6 +258,8 @@ mod tests {
     use std::alloc::{GlobalAlloc, Layout, System};
     use std::cell::Cell;
 
+    const MODES: [LiveMode; 3] = [LiveMode::Raw, LiveMode::Classroom, LiveMode::Whisper];
+
     // Measure just this test thread. Other tests may create engines in parallel.
     thread_local! {
         static ALLOCS: Cell<usize> = const { Cell::new(0) };
@@ -198,40 +284,87 @@ mod tests {
 
     #[test]
     fn no_heap_allocations_from_first_audio_block() {
-        for class in [true, false] {
-            let mut engine = Engine::new(class);
+        for mode in MODES {
+            let mut engine = Engine::new(mode);
             let mut out = [0; BYTES];
             let input = std::array::from_fn::<_, BYTES, _>(|i| i.wrapping_mul(37) as u8);
             ALLOCS.set(0);
             for _ in 0..16 {
                 std::hint::black_box(engine.process(&input, &mut out));
             }
-            assert_eq!(ALLOCS.get(), 0, "class = {class}");
+            assert_eq!(ALLOCS.get(), 0, "mode = {mode:?}");
         }
     }
 
     #[test]
     fn prepared_switch_never_replays_previous_voice() {
-        let mut engine = Engine::new(true);
+        let mut engine = Engine::new(LiveMode::Classroom);
         let mut out = [0; BYTES];
         for _ in 0..8 {
             engine.process(&[0x35; BYTES], &mut out);
         }
-        for class in [false, true, true] {
+        for mode in MODES.into_iter().chain(MODES) {
             prepare_reset();
             ALLOCS.set(0);
-            engine.reset(class);
+            engine.reset(mode);
             engine.process(&[0; BYTES], &mut out);
             assert_eq!(ALLOCS.get(), 0);
             assert_eq!(out, [0; BYTES]);
             assert_eq!(engine.speech, 0.0);
+            engine.process(&[0x35; BYTES], &mut out);
         }
+    }
+
+    #[test]
+    fn quiet_speech_only_boosts_soft_blocks_and_limits_gain() {
+        let mut quiet = QuietSpeech::default();
+        for _ in 0..50 {
+            quiet.enhance(&mut [10.0; SAMPLES]);
+        }
+        assert_eq!(quiet.gain, 1.0);
+        for _ in 0..50 {
+            quiet.enhance(&mut [500.0; SAMPLES]);
+            assert!(quiet.gain <= 2.0);
+        }
+        assert!(quiet.gain > 1.95);
+        quiet.enhance(&mut [10000.0; SAMPLES]);
+        assert!((quiet.gain - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn quiet_speech_rolls_off_rumble_and_emphasizes_presence() {
+        let rms = |frequency: f32| {
+            let mut engine = Engine::new(LiveMode::Whisper);
+            let mut input = [0; BYTES];
+            let mut output = [0; BYTES];
+            let mut energy = 0.0;
+            for k in 0..20 {
+                for (i, bytes) in input.chunks_exact_mut(2).enumerate() {
+                    let phase =
+                        std::f32::consts::TAU * frequency * (k * SAMPLES + i) as f32 / 48000.0;
+                    let x = (30.0 * phase.sin()).round() as i16;
+                    bytes.copy_from_slice(&x.to_le_bytes());
+                }
+                engine.process(&input, &mut output);
+                if k >= 10 {
+                    for s in output.chunks_exact(2) {
+                        let y = f32::from(i16::from_le_bytes([s[0], s[1]]));
+                        energy += y * y;
+                    }
+                }
+            }
+            (energy / (10 * SAMPLES) as f32).sqrt()
+        };
+        let mid = rms(500.0);
+        assert!(rms(40.0) < 0.5 * mid);
+        assert!(rms(2500.0) > 1.2 * mid);
+        assert!(rms(10000.0) < 1.1 * mid);
     }
 
     #[test]
     fn silence_and_boundary() {
         let mut out = [1; BYTES];
-        let mut engine = Engine::new(false);
+        let mut engine = Engine::new(LiveMode::Raw);
         assert_eq!(engine.process(&[0; BYTES], &mut out), 0);
         assert_eq!(out, [0; BYTES]);
         for _ in 0..3 {
@@ -242,8 +375,8 @@ mod tests {
 
     #[test]
     fn peak_handles_minimum_and_output_is_bounded() {
-        for class in [false, true] {
-            let mut engine = Engine::new(class);
+        for mode in MODES {
+            let mut engine = Engine::new(mode);
             let mut out = [0; BYTES];
             let clipped = [0, 128, 255, 127].repeat(SAMPLES / 2);
             for _ in 0..8 {
@@ -252,7 +385,7 @@ mod tests {
                     .chunks_exact(2)
                     .all(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() <= LIMIT as u16));
             }
-            let mut reset = Engine::new(class);
+            let mut reset = Engine::new(mode);
             reset.process(&[0; BYTES], &mut out);
             assert_eq!(out, [0; BYTES]);
         }

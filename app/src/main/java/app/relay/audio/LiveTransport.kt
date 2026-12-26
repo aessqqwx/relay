@@ -36,17 +36,20 @@ internal class ProcessingTimes {
     }
 }
 
+// Native mode 2 is reserved for the recorder and produces a different block length.
+internal fun isLiveMode(mode: Int) = mode == 0 || mode == 1 || mode == 3
+
 internal class LiveTransport(
     private val manager: AudioManager,
     output: Output,
-    initialClassroom: Boolean,
+    initialMode: Int,
     private val running: () -> Unit,
     private val meter: (Meter) -> Unit,
     private val finished: (Int) -> Unit,
 ) : Runnable {
-    @Volatile var classroom = initialClassroom
+    @Volatile var requestedMode = initialMode
         set(value) {
-            if (value == field) return
+            if (value == field || !isLiveMode(value)) return
             // Prepare the next filter on the control thread, before the audio
             // thread sees the new mode. Engine load errors are handled by run().
             try { NativeEngine.prepareReset() } catch (_: LinkageError) { return }
@@ -66,7 +69,8 @@ internal class LiveTransport(
         var error = 0
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val mode = if (classroom) 1 else 0
+            val mode = requestedMode
+            require(isLiveMode(mode))
             handle = NativeEngine.create(mode)
             if (handle == 0L) throw AudioFault(R.string.engine_error)
             if (stopped) return
@@ -130,7 +134,7 @@ internal class LiveTransport(
                     if (input.hasRemaining()) continue
                     input.flip()
                     output.clear()
-                    val next = if (classroom) 1 else 0
+                    val next = requestedMode
                     val begin = System.nanoTime()
                     val level = NativeEngine.process(handle, input, output)
                     if (level < 0) throw AudioFault(R.string.engine_error)
