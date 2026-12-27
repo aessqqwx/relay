@@ -11,3 +11,11 @@ local.properties
 /native/target/
 /Relay*.apk
 /Relay*.zip
+
+# Local signing material must never enter source control.
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.idsig
+keystore.properties

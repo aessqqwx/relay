@@ -45,6 +45,41 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
+      - name: Detect signing configuration on trusted main
+        id: signing
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          STORE: ${{ secrets.RELAY_KEYSTORE_B64 != '' }}
+          PASS: ${{ secrets.RELAY_KEYSTORE_PASSWORD != '' }}
+        run: |
+          if [[ "$STORE" == false && "$PASS" == false ]]; then
+            echo "::notice::No release key. See docs/design/signing.md"
+          else
+            [[ "$STORE" == true && "$PASS" == true ]] || exit 1
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build non-debuggable APK without credentials
+        if: steps.signing.outputs.enabled == 'true'
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Sign release on main
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          RELAY_KEYSTORE_B64: ${{ secrets.RELAY_KEYSTORE_B64 }}
+          RELAY_KEYSTORE_PASSWORD: ${{ secrets.RELAY_KEYSTORE_PASSWORD }}
+          RELAY_KEY_ALIAS: ${{ secrets.RELAY_KEY_ALIAS }}
+          RELAY_KEY_PASSWORD: ${{ secrets.RELAY_KEY_PASSWORD }}
+          RELAY_CERT_SHA256: ${{ vars.RELAY_CERT_SHA256 }}
+        run: tools/sign-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk Relay.apk
+      - name: Verify signed release
+        if: steps.signing.outputs.enabled == 'true'
+        run: python3 tools/verify_apk.py Relay.apk
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.enabled == 'true'
+        with:
+          name: relay-release
+          path: Relay.apk
+          if-no-files-found: error
+
   attach-to-release:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != ''
     needs: debug-apk
@@ -54,7 +89,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: relay-debug
+          name: relay-release
       - name: Attach verified APK to draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,7 +99,7 @@ jobs:
           [[ "$RELAY_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           draft=$(gh release view "$RELAY_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish)
           jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' <<< "$draft"
-          apk="Relay-${RELAY_TAG#v}-debug.apk"
-          mv app-debug.apk "$apk"
+          apk="Relay-${RELAY_TAG#v}.apk"
+          mv Relay.apk "$apk"
           sha256sum "$apk"
           gh release upload "$RELAY_TAG" "$apk" --repo "$GITHUB_REPOSITORY"
