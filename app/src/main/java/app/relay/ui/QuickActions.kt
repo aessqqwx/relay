@@ -18,7 +18,7 @@ import app.relay.printing.TextDocument
 
 @Composable
 internal fun QuickActions(chat: () -> Unit, currentText: () -> String) {
-    var show by remember { mutableStateOf(false) }
+    var show by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionButton(R.drawable.chat_bubble, "ChatGPT", chat)
         ActionButton(R.drawable.printer, stringResource(R.string.printer)) { show = true }
@@ -45,7 +45,7 @@ private fun RowScope.ActionButton(icon: Int, label: String, onClick: () -> Unit)
 private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
     val context = LocalContext.current
     // Keep edits local to this dialog. Never overwrite the practice text or persist a print draft.
-    var draft by remember { mutableStateOf(currentText()) }
+    var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(currentText()) }
     fun preview() {
         val job = runCatching {
             context.getSystemService(PrintManager::class.java)?.print(
@@ -68,7 +68,7 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
-                    value = draft, onValueChange = { draft = it },
+                    value = draft, onValueChange = { draft = it.take(MAX_TEXT + 1) },
                     label = { Text(stringResource(R.string.print_text)) },
                     placeholder = { Text(stringResource(R.string.print_placeholder)) },
                     modifier = Modifier.fillMaxWidth(), shape = InsetShape,

@@ -65,8 +65,7 @@ private fun InfoRow(@StringRes title: Int, @StringRes hint: Int, granted: Boolea
 }
 
 @Composable
-fun PrivacyScreen(onAppSettings: () -> Unit) = Body {
-    Title(label(R.string.prefs_privacy))
+fun PrivacyScreen(onAppSettings: () -> Unit) {
     InfoRow(R.string.prefs_voice, R.string.prefs_voice_info)
     HorizontalDivider(color = Line)
     InfoRow(R.string.prefs_storage, R.string.prefs_storage_info)
@@ -85,8 +84,7 @@ fun PermissionsScreen(
     microphone: Boolean,
     notifications: Boolean,
     onAppSettings: () -> Unit,
-) = Body {
-    Title(label(R.string.prefs_permissions))
+) {
     InfoRow(R.string.nearby, R.string.nearby_info, bluetooth)
     HorizontalDivider(color = Line)
     InfoRow(R.string.mic, R.string.mic_info, microphone)

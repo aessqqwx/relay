@@ -108,7 +108,6 @@
     <string name="text_partial">Часть текстов не удалось прочитать. Повтори выгрузку в настройках.</string>
     <string name="text_saved">Тексты сохранены в TXT.</string>
     <string name="text_save_failed">Не удалось сохранить файл. Повтори выгрузку в настройках.</string>
-    <string name="adjust">Правка</string>
     <string name="importing">Готовим файл…</string>
     <string name="decoding">Нарезаем строки…</string>
     <string name="too_long">Выбери запись до 10 минут или текст до 50 000 знаков.</string>
@@ -117,12 +116,8 @@
     <string name="tts_length">Строка слишком длинная для голоса Android. Нажми «Расставить паузы» и раздели её переносами.</string>
     <string name="empty_text">Введи текст для повторения.</string>
     <string name="edit">Изменить фрагмент</string>
-    <string name="merge">Объединить со следующим</string>
-    <string name="divide">Разделить</string>
     <string name="save">Сохранить</string>
     <string name="cancel">Отмена</string>
-    <string name="cut_hint">Поставь курсор между словами для разделения.</string>
-    <string name="cut_audio">Разрез на %1$.2f с</string>
     <string name="range">%1$.2f – %2$.2f с</string>
     <string name="manual_notice">Микрофон выключен. Продолжай вручную.</string>
     <string name="opening_mic">Включаем микрофон…</string>
@@ -133,9 +128,6 @@
     <string name="finish">Завершить</string>
     <string name="part">Строка %1$d из %2$d</string>
     <string name="audio_part">Кусок %1$d из %2$d</string>
-    <string name="play">Слушать со строки %1$d</string>
-    <string name="reset">Новый файл</string>
-    <string name="edit_audio">Текст фразы</string>
     <string name="mic_needed">Разреши доступ к микрофону для автопродолжения.</string>
     <string name="start_again">Начать сначала</string>
     <string name="chunk">Строка %1$d</string>
@@ -293,4 +285,9 @@
         <item quantity="many">%d строк</item>
         <item quantity="other">%d строки</item>
     </plurals>
+    <string name="expanded">Развёрнуто</string>
+    <string name="collapsed">Свёрнуто</string>
+    <string name="clear_search">Очистить поиск</string>
+    <string name="search_settings">Поиск в настройках</string>
+    <string name="no_settings">Ничего не найдено. Попробуй другое слово.</string>
 </resources>

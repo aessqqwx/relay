@@ -36,7 +36,6 @@ import java.time.Duration
 class FirstRunTest {
     private lateinit var window: View
 
-
     @org.junit.After fun resetFrames() {
         ShadowChoreographer.setPaused(false)
     }
@@ -70,6 +69,15 @@ class FirstRunTest {
         } while (System.nanoTime() < until)
         screenshot("missing")
         error("Missing visible '$label'. Labels: ${all(semantics.rootSemanticsNode).map { it.labels() to it.boundsInWindow }}")
+    }
+
+    private fun enterText(text: String) {
+        val root = window.descendants().filterIsInstance<RootForTest>().first().semanticsOwner.rootSemanticsNode
+        fun input(node: SemanticsNode): SemanticsNode? =
+            if (SemanticsActions.SetText in node.config) node else node.children.firstNotNullOfOrNull(::input)
+        val field = checkNotNull(input(root))
+        assertTrue(field.config[SemanticsActions.SetText].action?.invoke(androidx.compose.ui.text.AnnotatedString(text)) == true)
+        settle()
     }
 
     private fun tap(label: String, capture: Boolean = false) {
@@ -149,10 +157,26 @@ class FirstRunTest {
             tap("Настройки")
             find("Микрофон и наушники")
             screenshot("09-settings")
+            enterText("проверить звук")
+            find("Технические данные")
+            screenshot("search")
+            tap("Проверить звук")
+            find("Измерить задержку")
+            controller.get().onBackPressedDispatcher.onBackPressed()
+            settle()
+            find("Технические данные")
+            tap("Назад")
+            find("Очистить поиск")
+            tap("Очистить поиск")
             tap("Озвучка и паузы")
+            screenshot("open-section")
             tap("Таймер")
             find("Пауза · 4 с")
             screenshot("10-timer")
+            controller.recreate()
+            window = controller.get().window.decorView
+            settle()
+            find("Пауза · 4 с")
             tap("Назад")
             tap("Назад")
             tap("Как пользоваться Relay")
@@ -170,6 +194,19 @@ class FirstRunTest {
             settle()
             find("Отменить разбивку")
             screenshot("11-shared")
+            tap("Утилиты")
+            tap("Плеер")
+            find("Отменить разбивку")
+            tap("Открыть TXT")
+            controller.recreate()
+            window = controller.get().window.decorView
+            settle()
+            val editor = window
+            window = android.view.inspector.WindowInspector.getGlobalWindowViews().last { it != editor }
+            find("Заменить введённый текст?")
+            tap("Отмена")
+            window = editor
+            find("Отменить разбивку")
             tap("Подготовить озвучку")
             find("Строка 1 из 2")
             find("Автосохранение")

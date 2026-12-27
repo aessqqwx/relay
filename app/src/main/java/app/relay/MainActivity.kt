@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         test = RelayService.controller.current.active && savedInstanceState?.getBoolean("test") == true
         practicePermission = savedInstanceState?.getBoolean("practicePermission") == true
         checkAccess()
-        if (BuildConfig.PRACTICE) scope.launch(Dispatchers.IO) {
+        if (BuildConfig.PRACTICE && !practice.busy) scope.launch(Dispatchers.IO) {
             Narrator.cleanCache(applicationContext)
         }
         // Even while in another app, a manually selected port can disappear and
@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        practice.leaveScreen()
+        if (!isChangingConfigurations) practice.leaveScreen()
         if(isFinishing && getSharedPreferences("public",0).getBoolean("erase",true)) practice.clearRecordings()
         deviceQuery?.cancel()
         contentResolver.unregisterContentObserver(volumeObserver)

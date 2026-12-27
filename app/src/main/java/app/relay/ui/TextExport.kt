@@ -19,7 +19,7 @@ internal fun rememberTextExport(offerOnHome: Boolean): (() -> Unit)? {
     val prefs = remember { context.getSharedPreferences("public", 0) }
     val scope = rememberCoroutineScope()
     var offered by remember { mutableStateOf(prefs.getBoolean("textOfferShown", false)) }
-    var pending by remember { mutableStateOf(false) }
+    var pending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
     fun report(message: Int) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     fun dismiss() {

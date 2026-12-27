@@ -39,8 +39,8 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
     val ctx=LocalContext.current
     val prefs=remember {ctx.getSharedPreferences("public",0)}
     val scope=rememberCoroutineScope()
-    var status by remember {mutableStateOf("")}
-    var confirm by remember { mutableStateOf(false) }
+    var status by androidx.compose.runtime.saveable.rememberSaveable {mutableStateOf("")}
+    var confirm by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     val ready=free && !working
     var size by remember { mutableLongStateOf(0L) }

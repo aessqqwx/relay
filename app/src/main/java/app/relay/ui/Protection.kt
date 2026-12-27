@@ -19,7 +19,7 @@ import app.relay.practice.PlayerService
 import app.relay.session.RelayService
 
 @Composable
-internal fun ProtectionScreen() = Body {
+internal fun ProtectionScreen() {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val prefs = remember { context.getSharedPreferences("controls", 0) }
@@ -47,7 +47,6 @@ internal fun ProtectionScreen() = Body {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    Title(label(R.string.controls))
     Setting(label(R.string.vibrations),label(R.string.vibration_tip), haptics) {
         haptics = it
         Haptics.enable(context,it)

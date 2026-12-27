@@ -1,6 +1,14 @@
 package app.relay.ui
 
 import android.content.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.relocation.*
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.res.stringResource as label
+import app.relay.R
 import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -55,48 +63,80 @@ private val keywords = mapOf(
     Page.Performance to "облегчённый плавность fps частота",
     Page.Data to "резервная копия json сброс удалить",
     Page.Permissions to "микрофон уведомления Bluetooth поверх других окон",
-    Page.Advanced to "технические данные принтер задержка"
+    Page.Advanced to "технические данные принтер задержка проверить звук"
 )
 
 private fun String.searchable() = lowercase().replace('ё','е')
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SettingsScreen(source:()->Unit, go:(Page)->Unit) {
-    var search by rememberSaveable { mutableStateOf("") }
+internal fun SettingsScreen(
+    source: () -> Unit, expanded: Page?, expand: (Page?) -> Unit,
+    search: String, onSearch: (String) -> Unit, section: @Composable (Page) -> Unit,
+) {
     val scroll = rememberScrollState()
-    Collapsing("Настройки", { scroll.value.toFloat() }) {
-        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=16.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(search,{search=it.take(100)},Modifier.fillMaxWidth(),singleLine=true,
+    val motion = LocalMotion.current
+    val height = with(LocalDensity.current) { 390.dp.toPx() }
+    var reveal by rememberSaveable { mutableStateOf(expanded) }
+    fun matches(query: String) = groups.map { (group, entries) ->
+        group to entries.filter { (id,title,_) ->
+            (BuildConfig.PRACTICE || id != Page.Voice) &&
+                listOf(group,title,hints[id],keywords[id]).joinToString(" ").searchable().contains(query.trim().searchable())
+        }
+    }.filter { it.second.isNotEmpty() }
+    fun updateQuery(value: String) {
+        onSearch(value)
+        expand(if (value.isBlank()) null else matches(value).firstOrNull()?.second?.firstOrNull()?.first)
+        reveal = null
+    }
+    val results = matches(search)
+    val expandedLabel = label(R.string.expanded)
+    val collapsedLabel = label(R.string.collapsed)
+    Collapsing(label(R.string.prefs_title), { scroll.value.toFloat() }) {
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=16.dp,vertical=6.dp),
+            verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(search,{updateQuery(it.take(100))},Modifier.fillMaxWidth(),singleLine=true,
                 leadingIcon={Icon(Icons.Default.Search,null)},
-                trailingIcon=if (search.isEmpty()) null else { { IconButton(onClick={ search="" }) {
-                    Icon(Icons.Default.Close,"Очистить поиск")
+                trailingIcon=if (search.isEmpty()) null else { { IconButton(onClick={ updateQuery("") }) {
+                    Icon(Icons.Default.Close,label(R.string.clear_search))
                 } } },
-                placeholder={Text("Поиск в настройках", maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
-                shape=RoundedCornerShape(24.dp))
-            var found = false
-            for ((group,entries) in groups) {
-                val rows = entries.filter { (group+" "+it.second+" "+hints[it.first]+" "+keywords[it.first].orEmpty())
-                    .searchable().contains(search.trim().searchable()) &&
-                    (BuildConfig.PRACTICE || it.first!=Page.Voice) }
-                if(rows.isEmpty()) continue
-                found = true
+                placeholder={Text(label(R.string.search_settings),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
+                shape=CardShape)
+            for ((group,entries) in results) {
                 Detail(group,Accent)
                 Column(Modifier.clip(CardShape).background(Plate)) {
-                    rows.forEachIndexed { index,(page,title,icon) ->
+                    entries.forEachIndexed { index,(page,title,icon) -> key(page) {
+                        val open = expanded == page
+                        val bring = remember { BringIntoViewRequester() }
+                        val angle by animateFloatAsState(if (open) 90f else 0f, label="section")
                         if(index>0) HorizontalDivider(Modifier.padding(start=56.dp),color=Line)
-                        Row(Modifier.fillMaxWidth().clickable { go(page) }.padding(horizontal=14.dp,vertical=13.dp),
+                        Row(Modifier.fillMaxWidth().bringIntoViewRequester(bring)
+                            .semantics { stateDescription = if(open) expandedLabel else collapsedLabel }
+                            .clickable(role=Role.Button) {
+                                reveal = if (open) null else page
+                                expand(reveal)
+                            }.padding(horizontal=14.dp,vertical=13.dp),
                             verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                            Icon(icon,null,tint=Paper,modifier=Modifier.size(21.dp))
+                            Icon(icon,null,tint=if(open) Accent else Paper,modifier=Modifier.size(21.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(title,fontSize=15.sp,lineHeight=20.sp,fontWeight=FontWeight.SemiBold)
-                                Text(hints[page].orEmpty(),fontSize=12.sp,lineHeight=17.sp,color=Faint)
+                                if (!open) Text(hints[page].orEmpty(),fontSize=12.sp,lineHeight=17.sp,color=Faint)
                             }
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,tint=Faint)
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight,null,Modifier.rotate(if (motion) angle else if (open) 90f else 0f),tint=Faint)
                         }
-                    }
+                        if (open) {
+                            Column(Modifier.fillMaxWidth().padding(start=14.dp,end=14.dp,bottom=18.dp),
+                                verticalArrangement=Arrangement.spacedBy(12.dp)) { section(page) }
+                            if (reveal == page) LaunchedEffect(page) {
+                                withFrameNanos { }
+                                bring.bringIntoView(Rect(0f,0f,1f,height))
+                                reveal = null
+                            }
+                        }
+                    } }
                 }
             }
-            if(!found) Detail("Ничего не найдено")
+            if(results.isEmpty()) Detail(label(R.string.no_settings))
             Entry("Relay "+BuildConfig.VERSION_NAME,"Исходный код на GitHub",click=source)
             Detail("Relay передаёт голос с телефона в Bluetooth-наушники. Для работы не нужен аккаунт.")
             Spacer(Modifier.height(20.dp))
@@ -118,12 +158,11 @@ internal fun Collapsing(title:String, offset:()->Float, content:@Composable Colu
 
 @Composable
 internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, practice:Practice, auto:(Boolean)->Unit,
-    output:Output?, mode:Int, setMode:(Int)->Unit, session:SessionState, exportTexts: (() -> Unit)?, go:(Page)->Unit) = Body {
+    output:Output?, mode:Int, setMode:(Int)->Unit, session:SessionState, exportTexts: (() -> Unit)?, go:(Page)->Unit) {
     val context=LocalContext.current
     val prefs=remember { context.getSharedPreferences("public",0) }
     val selected=session.route ?: output
     val free=!session.active && !practice.busy
-    Text(groups.flatMap { it.second }.first { it.first==page }.second,fontWeight=FontWeight.ExtraBold,fontSize=24.sp,lineHeight=29.sp)
     when(page) {
         Page.Transmission -> {
             Detail("Микрофон телефона", Accent)

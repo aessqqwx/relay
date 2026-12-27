@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.saveable.rememberSaveable
 import app.relay.BuildConfig
 import app.relay.R
 import app.relay.bluetooth.*
@@ -82,15 +83,35 @@ fun RelayApp(
 ) {
     var settingsOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.Home) }
     val motion = appearance.motion && !appearance.lite
-    var voiceOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.Settings) }
-    var latencyOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Page.Utilities) }
-    val settingsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    val back = {
+    var expanded by rememberSaveable { mutableStateOf<Page?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var diagnostics by rememberSaveable { mutableStateOf(false) }
+    var latencyOrigin by rememberSaveable { mutableStateOf(Page.Utilities) }
+    val screenState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    fun openSettings(section: Page? = null) {
+        settingsOrigin = page
+        if (section != null) screenState.removeState(Page.Settings.name)
+        query = ""
+        expanded = section
+        navigate(Page.Settings)
+    }
+    fun switchTab(tab: Page) {
+        if (tab != page) diagnostics = false
+        navigate(tab)
+    }
+    val back: () -> Unit = {
         when (page) {
-            Page.Settings, Page.Guide -> navigate(if (session.active && settingsOrigin == Page.Practice) Page.Home else settingsOrigin)
-            Page.Practice, Page.Utilities -> navigate(Page.Home)
+            Page.Settings -> if (expanded != null) expanded = null else {
+                query = ""
+                navigate(if (session.active && settingsOrigin == Page.Practice) Page.Home else settingsOrigin)
+            }
+            Page.Guide -> navigate(if (session.active && settingsOrigin == Page.Practice) Page.Home else settingsOrigin)
+            Page.Practice -> navigate(Page.Home)
+            Page.Utilities -> if (diagnostics) {
+                diagnostics = false
+                navigate(Page.Settings)
+            } else navigate(Page.Home)
             Page.Latency -> navigate(latencyOrigin)
-            Page.Voice -> navigate(voiceOrigin)
             Page.Devices,Page.Access -> navigate(Page.Back)
             else -> navigate(Page.Settings)
         }
@@ -118,7 +139,7 @@ fun RelayApp(
                                     IconButton({ settingsOrigin = page; navigate(Page.Guide) }) {
                                         Icon(Icons.Outlined.Info, label(R.string.help_relay), tint = Paper)
                                     }
-                                    IconButton({ settingsOrigin = page; navigate(Page.Settings) }) {
+                                    IconButton({ openSettings() }) {
                                         Icon(Icons.Default.Settings, label(R.string.prefs_title), tint = Paper)
                                     }
                                 }
@@ -128,10 +149,10 @@ fun RelayApp(
                             }, label = "page") { visible ->
                                 val opaque = visible !in tabs && visible != Page.Welcome
                                 Box(Modifier.fillMaxSize().background(if(opaque) Ink else androidx.compose.ui.graphics.Color.Transparent)) {
+                                screenState.SaveableStateProvider(visible.name) {
                                 when (visible) {
                                     Page.Welcome -> Welcome({ navigate(Page.Access) }, { navigate(Page.Home) })
                                     Page.Guide -> Guide(navigate)
-                                    Page.Protection -> ProtectionScreen()
                                     Page.Latency -> LatencyScreen(selected, micAllowed, appearance.technical, { navigate(Page.Access) }, { navigate(Page.Devices) })
                                     Page.Utilities -> Body {
                                         Title(label(R.string.utilities))
@@ -153,22 +174,26 @@ fun RelayApp(
                                             }
                                         }
                                     }
-                                    Page.Settings -> settingsState.SaveableStateProvider("menu") {
-                                        SettingsScreen(source) { voiceOrigin=Page.Settings; navigate(it) }
-                                    }
-                                    Page.Transmission,Page.Profiles,Page.Behavior,Page.Appearance,Page.Performance,
-                                    Page.Advanced,Page.Voice,Page.Storage,Page.Data ->
-                                        Preferences(visible,appearance,onAppearance,practice,auto,selected,mode,setMode,session,exportTexts) {
-                                            latencyOrigin=Page.Advanced; navigate(it)
+                                    Page.Settings,Page.Transmission,Page.Profiles,Page.Behavior,Page.Appearance,Page.Performance,
+                                    Page.Advanced,Page.Voice,Page.Storage,Page.Data,Page.Protection,Page.Permissions,Page.Privacy ->
+                                        SettingsScreen(source,expanded,{ expanded=it },query,{query=it}) { section ->
+                                            when(section) {
+                                                Page.Protection -> ProtectionScreen()
+                                                Page.Permissions -> PermissionsScreen(bluetoothAllowed, micAllowed, noticesAllowed, systemSettings)
+                                                Page.Privacy -> PrivacyScreen(systemSettings)
+                                                else -> Preferences(section,appearance,onAppearance,practice,auto,selected,mode,setMode,session,exportTexts) {
+                                                    if (it == Page.Latency) latencyOrigin = Page.Settings
+                                                    if (it == Page.Utilities) diagnostics = true
+                                                    navigate(it)
+                                                }
+                                            }
                                         }
-                                    Page.Permissions -> PermissionsScreen(bluetoothAllowed, micAllowed, noticesAllowed, systemSettings)
-                                    Page.Privacy -> PrivacyScreen(systemSettings)
                                     Page.Access -> step?.let {
                                         PermissionPage(it, purpose, denied, bluetoothAllowed, micAllowed, noticesAllowed,
                                             request, settings) { navigate(if (purpose == AccessPurpose.Welcome) Page.Home else Page.Back) }
                                     }
                                     Page.Devices -> DeviceList(devices, selected, selectedAddress, appearance.technical, pick, bluetooth)
-                                    Page.Practice -> PracticeScreen(practice, selected, { navigate(Page.Devices) }, { voiceOrigin=Page.Practice; navigate(Page.Voice) }, file)
+                                    Page.Practice -> PracticeScreen(practice, selected, { navigate(Page.Devices) }, { openSettings(Page.Voice) }, file)
                                     Page.Home -> HomeScreen(
                                         session, test, practice, appearance.technical,
                                         bluetoothAllowed, devices, step, selected,
@@ -176,6 +201,7 @@ fun RelayApp(
                                         volume, minVolume, maxVolume, setVolume,
                                     )
                                     Page.Back -> Unit
+                                }
                                 }
                                 }
                             }
@@ -193,7 +219,7 @@ fun RelayApp(
                                             }
                                         }
                                     }
-                                    RelayNav(motion, page, !session.active, navigate)
+                                    RelayNav(motion, page, !session.active, ::switchTab)
                                 }
                             }
                         }
