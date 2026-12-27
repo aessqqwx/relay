@@ -34,7 +34,7 @@ private val groups = listOf(
         Triple(Page.Performance,"Производительность",Icons.Default.Settings)),
     "Данные и система" to listOf(
         Triple(Page.Storage,"Хранилище и кеш",Icons.Default.Delete),
-        Triple(Page.Data,"Ваши данные",Icons.Default.Share),
+        Triple(Page.Data,"Твои данные",Icons.Default.Share),
         Triple(Page.Permissions,"Разрешения",Icons.Default.Check),
         Triple(Page.Privacy,"Конфиденциальность",Icons.Default.Lock),
         Triple(Page.Advanced,"Расширенные",Icons.Default.MoreVert))
@@ -46,7 +46,7 @@ private val hints = mapOf(Page.Transmission to "Bluetooth и задержка з
     Page.Advanced to "Диагностика, отчёт и печать")
 
 private val keywords = mapOf(
-    Page.Transmission to "передача гарнитура блютуз a2dp le audio",
+    Page.Transmission to "передача наушники блютуз a2dp le audio",
     Page.Profiles to "профиль пресеты шумно шёпот громкость тихо",
     Page.Behavior to "восстановление отключение защита динамик сеанс",
     Page.Voice to "голос синтез речи tts чтение диктор по строкам вручную",
@@ -81,7 +81,7 @@ internal fun SettingsScreen(source:()->Unit, go:(Page)->Unit) {
                 if(rows.isEmpty()) continue
                 found = true
                 Detail(group,Accent)
-                Column(Modifier.clip(RoundedCornerShape(23.dp)).background(Plate)) {
+                Column(Modifier.clip(CardShape).background(Plate)) {
                     rows.forEachIndexed { index,(page,title,icon) ->
                         if(index>0) HorizontalDivider(Modifier.padding(start=56.dp),color=Line)
                         Row(Modifier.fillMaxWidth().clickable { go(page) }.padding(horizontal=14.dp,vertical=13.dp),
@@ -110,7 +110,7 @@ internal fun Collapsing(title:String, offset:()->Float, content:@Composable Colu
     val motion=LocalMotion.current
     val amount by remember(motion,density,offset) { derivedStateOf { if(motion) (offset()/density/90).coerceIn(0f,1f) else 0f } }
     Column(Modifier.fillMaxSize()) {
-        Text(title,Modifier.padding(horizontal=18.dp,vertical=(11-6*amount).dp),fontSize=(30-10*amount).sp,lineHeight=(36-9*amount).sp,
+        Text(title,Modifier.padding(horizontal=16.dp,vertical=(11-6*amount).dp),fontSize=(30-10*amount).sp,lineHeight=(36-9*amount).sp,
             fontWeight=FontWeight.ExtraBold,letterSpacing=(-.7).sp)
         content()
     }
@@ -162,7 +162,7 @@ internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, 
             if (look.technical) Detail("Защитный лимитер всегда включён.")
         }
         Page.Behavior -> {
-            Toggle(prefs,"recover","Ждать повторного подключения","До 30 секунд для той же гарнитуры. Если выключить, сеанс завершится при отключении.",true)
+            Toggle(prefs,"recover","Ждать повторного подключения","До 30 секунд для тех же наушников. Если выключить, сеанс завершится при отключении.",true)
             Detail("Если наушники отключатся, Relay прервёт передачу. Звук не перейдёт на динамик. Если другое приложение займёт звук, сеанс завершится.")
         }
         Page.Voice -> {

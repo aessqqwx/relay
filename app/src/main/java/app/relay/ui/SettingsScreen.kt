@@ -98,7 +98,7 @@ fun PermissionsScreen(
         granted=android.provider.Settings.canDrawOverlays(context)
         onPauseOrDispose {}
     }
-    Secondary(if(granted) "Поверх окон · разрешено" else "Разрешить поверх окон") {
+    Secondary(if(granted) label(R.string.overlay_allowed) else label(R.string.allow_overlay)) {
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+context.packageName))) }.onFailure { onAppSettings() }
     }
     if (BuildConfig.PRACTICE) Detail(label(R.string.practice_access))
@@ -108,12 +108,12 @@ fun PermissionsScreen(
 @Composable
 internal fun Palette(appearance: Appearance, onAppearance: (Appearance) -> Unit, preview: Boolean = false) {
     Detail(label(R.string.prefs_accent))
-    Row(Modifier.fillMaxWidth().background(Plate, RoundedCornerShape(18.dp))
+    Row(Modifier.fillMaxWidth().background(Plate, CardShape)
         .padding(4.dp).selectableGroup()) {
         for (tone in AccentTone.entries) {
             val active = appearance.accent == tone
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
                     .background(if (active) tone.color.copy(alpha = 0.13f) else Color.Transparent)
                     .selectable(active, role = Role.RadioButton) { onAppearance(appearance.copy(accent = tone)) }
                     .padding(vertical = 9.dp),
@@ -122,7 +122,7 @@ internal fun Palette(appearance: Appearance, onAppearance: (Appearance) -> Unit,
             ) {
                 if (preview) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 5.dp)
-                        .background(Ink, RoundedCornerShape(12.dp)).padding(8.dp),
+                        .background(Ink, RoundedCornerShape(15.dp)).padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.fillMaxWidth(.65f).height(5.dp).background(tone.color, CircleShape))
                         Box(Modifier.fillMaxWidth(.85f).height(3.dp).background(Faint, CircleShape))

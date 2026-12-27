@@ -316,7 +316,7 @@ class MainActivity : ComponentActivity() {
     private fun navigate(to: Page) {
         if (to == Page.Practice && !BuildConfig.PRACTICE) return
         if (to == Page.Practice && RelayService.controller.current.active) {
-            Toast.makeText(this, "Сначала останови передачу на вкладке «Связь».", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.stop_before_player, Toast.LENGTH_SHORT).show()
             return
         }
         if (screen == Page.Practice && to != screen) practice.leaveScreen()

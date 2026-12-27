@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.res.stringResource
@@ -41,12 +43,15 @@ private val montserrat = FontFamily(listOf(400, 500, 600, 700, 800, 900).map {
 
 internal val relayType = Typography().let {
     it.copy(
-        bodyLarge = it.bodyLarge.copy(fontFamily = montserrat, letterSpacing = 0.sp),
-        bodyMedium = it.bodyMedium.copy(fontFamily = montserrat),
+        bodyLarge = it.bodyLarge.copy(lineBreak = LineBreak.Paragraph, fontFamily = montserrat, letterSpacing = 0.sp),
+        bodyMedium = it.bodyMedium.copy(lineBreak = LineBreak.Paragraph, fontFamily = montserrat),
         labelLarge = it.labelLarge.copy(fontFamily = montserrat, fontWeight = FontWeight.Bold),
         titleLarge = it.titleLarge.copy(fontFamily = montserrat, fontWeight = FontWeight.ExtraBold),
     )
 }
+
+internal val CardShape = RoundedCornerShape(24.dp)
+internal val InsetShape = RoundedCornerShape(12.dp)
 
 val Ink = Color(0xff0D0D0F)
 val Paper = Color(0xfff0efe7)
@@ -74,7 +79,7 @@ fun Body(content: @Composable ColumnScope.() -> Unit) {
             drawRect(Brush.verticalGradient(listOf(Color.Transparent, Ink.copy(.94f)), size.height-h, size.height),
                 Offset(0f,size.height-h), Size(size.width,h))
         }
-    }.verticalScroll(scroll).padding(horizontal = 18.dp),
+    }.verticalScroll(scroll).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(2.dp))
         content()
@@ -89,7 +94,7 @@ fun Title(label: String) {
         label.length > 17 -> 23
         else -> 28
     }
-    Text(label.uppercase(), Modifier.semantics { heading() }, fontSize = size.sp,
+    Text(label, Modifier.semantics { heading() }, style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading), fontSize = size.sp,
         lineHeight = (size + 4).sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Black)
 }
 
@@ -102,7 +107,7 @@ fun Detail(text: String, color: Color = Faint) {
 fun Primary(label: String, enabled: Boolean = true, stop: Boolean = false, click: () -> Unit) {
     val color by androidx.compose.animation.animateColorAsState(if(stop) Coral else Accent,tween(if(LocalMotion.current) MOVE else 0),label="action")
     Button(onClick = click, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-        shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(
+        shape = CircleShape, colors = ButtonDefaults.buttonColors(
             disabledContentColor = Color(0xffbebbb6), disabledContainerColor = Plate,
             containerColor = color, contentColor = Ink)) {
         androidx.compose.animation.AnimatedVisibility(stop,enter=androidx.compose.animation.fadeIn(tween(if(LocalMotion.current) MOVE else 0)),exit=androidx.compose.animation.fadeOut(tween(if(LocalMotion.current) 120 else 0))) { Spacer(Modifier.padding(end = 10.dp).size(12.dp).background(Ink, RoundedCornerShape(3.dp))) }
@@ -114,7 +119,7 @@ fun Primary(label: String, enabled: Boolean = true, stop: Boolean = false, click
 fun Secondary(label: String, enabled: Boolean = true, click: () -> Unit) {
     TextButton(onClick = click, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        shape = RoundedCornerShape(13.dp),
+        shape = CircleShape,
         colors = ButtonDefaults.textButtonColors(containerColor = Plate, contentColor = Paper)) {
         Text(label, fontSize = 14.sp, textAlign=TextAlign.Center)
     }
@@ -142,8 +147,8 @@ fun Setting(label: String, hint: String, checked: Boolean, change: (Boolean) -> 
 @Composable
 fun Entry(title: String, subtitle: String, selected: Boolean = false,
           leading: (@Composable () -> Unit)? = null, click: () -> Unit) {
-    Surface(onClick = click, color = Plate, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(onClick = click, color = Plate, shape = CardShape, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (leading != null) {
                 leading()
                 Spacer(Modifier.width(14.dp))
@@ -163,7 +168,7 @@ internal val LocalGlassEnabled = staticCompositionLocalOf { true }
 internal fun Glass(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val enabled = LocalGlassEnabled.current
     val accent = Accent
-    val shape = RoundedCornerShape(26.dp)
+    val shape = CardShape
     Box(modifier.clip(shape).background(if (enabled) Ink.copy(alpha = .8f) else Plate)
         .border(1.dp, Line, shape)) {
         if (enabled) Canvas(Modifier.matchParentSize()) {
@@ -193,9 +198,9 @@ internal fun PhoenixGlow() {
 internal fun Options(values: List<String>, index: Int, select: (Int) -> Unit) {
     @Composable fun Choice(i: Int, modifier: Modifier) {
         val active = index == i
-        Box(modifier.heightIn(min=48.dp).clip(RoundedCornerShape(24.dp))
+        Box(modifier.heightIn(min=48.dp).clip(CircleShape)
             .selectable(active, role=Role.RadioButton) { select(i) }
-            .padding(vertical=4.dp).fillMaxWidth().background(if (active) Accent else Plate, RoundedCornerShape(24.dp))
+            .padding(vertical=4.dp).fillMaxWidth().background(if (active) Accent else Plate, CircleShape)
             .padding(horizontal=3.dp, vertical=9.dp), contentAlignment=Alignment.Center) {
             Text(values[i], color=if (active) Ink else Paper, fontSize=12.sp, lineHeight=20.sp,
                 fontWeight=FontWeight.Bold, textAlign=TextAlign.Center)

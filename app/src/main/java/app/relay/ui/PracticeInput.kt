@@ -103,7 +103,7 @@ private fun SourceText(p: Practice, load: () -> Unit) {
             OutlinedTextField(p.text, p::editText,
                 minLines = 3, maxLines = 7,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Текст для чтения по строкам" },
-                shape = RoundedCornerShape(16.dp),
+                shape = InsetShape,
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Faint.copy(alpha=.52f),
                     unfocusedContainerColor = Ink.copy(alpha=.40f), focusedContainerColor = Ink.copy(alpha=.65f)),
                 placeholder = { Text("Первая строка\nВторая строка") })

@@ -33,7 +33,7 @@ private fun RowScope.ActionButton(icon: Int, label: String, onClick: () -> Unit)
         onClick = onClick,
         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
         contentPadding = PaddingValues(horizontal = 8.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = androidx.compose.foundation.shape.CircleShape,
         colors = ButtonDefaults.filledTonalButtonColors(containerColor = Plate, contentColor = Paper),
     ) {
         Icon(painterResource(icon), null, Modifier.size(20.dp))
@@ -57,12 +57,12 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
             )
         }.getOrNull()
         if (job == null) {
-            Toast.makeText(context, "Печать недоступна на этом устройстве", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.getString(R.string.print_unavailable), Toast.LENGTH_SHORT).show()
         }
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Печать") },
+        title = { Text(stringResource(R.string.print)) },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -70,20 +70,20 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
             ) {
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it },
-                    label = { Text("Текст для печати") },
-                    placeholder = { Text("Вставь текст или открой материал в плеере") },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
+                    label = { Text(stringResource(R.string.print_text)) },
+                    placeholder = { Text(stringResource(R.string.print_placeholder)) },
+                    modifier = Modifier.fillMaxWidth(), shape = InsetShape,
                     minLines = 4, maxLines = 7, isError = draft.length > MAX_TEXT,
                 )
-                if (draft.length > MAX_TEXT) Detail("Сократи текст до 50 000 знаков", Coral)
-                Detail("В окне Android выбери принтер и страницы, затем подтверди печать.")
+                if (draft.length > MAX_TEXT) Detail(stringResource(R.string.shorten), Coral)
+                Detail(stringResource(R.string.print_hint))
             }
         },
         confirmButton = {
             Button(onClick = ::preview, enabled = draft.length <= MAX_TEXT && draft.isNotBlank()) {
-                Text("Выбрать принтер")
+                Text(stringResource(R.string.choose_printer))
             }
         },
-        dismissButton = { TextButton(onClick = close) { Text("Закрыть") } },
+        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.close)) } },
     )
 }

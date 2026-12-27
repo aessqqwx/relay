@@ -77,21 +77,21 @@ internal fun Welcome(continueSetup: () -> Unit, skip: () -> Unit) {
             Spacer(Modifier.height(if(compact) 12.dp else 32.dp))
             AudioPath(Modifier.fillMaxWidth().height(if(compact) 76.dp else 116.dp))
             Spacer(Modifier.height(if(compact) 14.dp else 28.dp))
-            Text("Говори в телефон", textAlign = TextAlign.Center,
+            Text(label(R.string.say_phone), textAlign = TextAlign.Center,
                 fontSize = if (compact) 21.sp else 26.sp, lineHeight = 32.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-.8).sp)
             Spacer(Modifier.height(10.dp))
-            Text("Другой человек услышит твой голос в Bluetooth-наушниках, подключённых к этому же телефону.",
+            Text(label(R.string.welcome_receiver),
                 textAlign = TextAlign.Center, color = Paper)
             if (BuildConfig.PRACTICE) {
                 Spacer(Modifier.height(16.dp))
-                Text("Ещё Relay читает текст по строкам с паузами для повтора.",
+                Text(label(R.string.welcome_player),
                     textAlign = TextAlign.Center, color = Faint, fontSize = 15.sp, lineHeight = 21.sp)
             }
             Spacer(Modifier.height(if(compact) 14.dp else 28.dp))
         }
-        Primary("Продолжить", click = continueSetup)
-        TextButton(skip, Modifier.fillMaxWidth()) { Text("Пропустить", textAlign=TextAlign.Center) }
+        Primary(label(R.string.live_continue), click = continueSetup)
+        TextButton(skip, Modifier.fillMaxWidth()) { Text(label(R.string.skip), textAlign=TextAlign.Center) }
     }
 }
 
@@ -102,18 +102,18 @@ internal fun PermissionPage(step: PermissionStep, purpose: AccessPurpose, denied
     val intro = purpose == AccessPurpose.Welcome
     Box(Modifier.weight(1f)) {
         Body {
-            Title(if (intro) "Разрешения" else "Доступ к устройству")
+            Title(if (intro) label(R.string.prefs_permissions) else label(R.string.access_device))
             Detail(when (purpose) {
-                AccessPurpose.Devices -> "Для выбора наушников нужен только Bluetooth."
-                AccessPurpose.Measurement -> "Для замера Relay отправит сигнал в наушники и примет его микрофоном телефона."
-                else -> "Android спросит о каждом разрешении отдельно. Микрофон включится только по твоей команде."
+                AccessPurpose.Devices -> label(R.string.devices_bluetooth)
+                AccessPurpose.Measurement -> label(R.string.measure_sound)
+                else -> label(R.string.ask_separately)
             })
             val items = when (purpose) {
                 AccessPurpose.Devices -> listOf(PermissionStep.Bluetooth)
                 AccessPurpose.Measurement -> listOf(PermissionStep.Bluetooth, PermissionStep.Microphone)
                 else -> listOf(PermissionStep.Bluetooth, PermissionStep.Microphone, PermissionStep.Notification)
             }
-            Column(Modifier.fillMaxWidth().background(Plate, androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+            Column(Modifier.fillMaxWidth().background(Plate, CardShape)
                 .padding(horizontal = 16.dp)) {
                 items.forEachIndexed { i, item ->
                     val ready = when(item) {
@@ -126,7 +126,7 @@ internal fun PermissionPage(step: PermissionStep, purpose: AccessPurpose, denied
                     Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(27.dp).background(if (ready || now) Accent else Line, CircleShape),
                             contentAlignment=Alignment.Center) {
-                            if (ready) Icon(Icons.Default.Check,"Разрешено",Modifier.size(18.dp), tint=Ink)
+                            if (ready) Icon(Icons.Default.Check,label(R.string.allowed_access),Modifier.size(18.dp), tint=Ink)
                             else Text("${i+1}", color=if (now) Ink else Paper, fontSize=13.sp,lineHeight=16.sp,fontWeight=FontWeight.Bold)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -134,7 +134,7 @@ internal fun PermissionPage(step: PermissionStep, purpose: AccessPurpose, denied
                                 fontWeight=FontWeight.Bold, color=if(now) Accent else Paper)
                             Detail(label(item.hint))
                             if (ready || now && denied) {
-                                Text(if (ready) "Разрешено" else "Нет доступа", fontSize=13.sp,
+                                Text(if (ready) label(R.string.allowed_access) else label(R.string.denied), fontSize=13.sp,
                                     color=if(ready) Accent else Coral)
                             }
                         }
@@ -142,35 +142,35 @@ internal fun PermissionPage(step: PermissionStep, purpose: AccessPurpose, denied
                 }
             }
             if (step == PermissionStep.Settings) Detail(label(R.string.notifications_error), Coral)
-            else if (denied) Detail("Доступ можно дать в настройках Android или вернуться к этому позже.", Coral)
+            else if (denied) Detail(label(R.string.allow_later), Coral)
         }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
-        if (step == PermissionStep.Settings || denied) Primary("Открыть настройки", click = settings)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        if (step == PermissionStep.Settings || denied) Primary(label(R.string.open_settings), click = settings)
         else Primary(when (step) {
-            PermissionStep.Bluetooth -> "Разрешить Bluetooth"
-            PermissionStep.Microphone -> "Разрешить микрофон"
-            else -> "Включить уведомления"
+            PermissionStep.Bluetooth -> label(R.string.allow_bluetooth)
+            PermissionStep.Microphone -> label(R.string.allow_mic)
+            else -> label(R.string.turn_on_notifications)
         }, click = request)
-        TextButton(later, Modifier.fillMaxWidth()) { Text(if (intro) "Настроить позже" else "Вернуться") }
+        TextButton(later, Modifier.fillMaxWidth()) { Text(if (intro) label(R.string.configure_later) else label(R.string.return_to_page)) }
     }
 }
 
 @Composable
 internal fun Guide(navigate: (Page) -> Unit) = Body {
-    Title("Как пользоваться")
-    Detail("Один телефон, одни Bluetooth-наушники. Звук идёт от телефона к слушателю.")
-    Entry("Передать голос", "Подключи наушники в Android и выбери их в Relay. Нажми «Начать передачу» и говори в телефон.") {
+    Title(label(R.string.guide))
+    Detail(label(R.string.guide_intro))
+    Entry(label(R.string.transmit), label(R.string.guide_transmit)) {
         navigate(Page.Home)
     }
     if (BuildConfig.PRACTICE) {
-        Entry("Слушать по строкам", "Вставь текст, подготовь озвучку и запусти её в наушниках. Нажимай «Дальше» после каждой строки.") {
+        Entry(label(R.string.listen_by_line), label(R.string.guide_lines)) {
             navigate(Page.Practice)
         }
     }
-    Entry("Открыть утилиты", "Проверь звук и измерь задержку.") {
+    Entry(label(R.string.open_tools), label(R.string.guide_tools)) {
         navigate(Page.Utilities)
     }
-    Detail("ChatGPT и принтер доступны на вкладке «Связь» под главной кнопкой.")
-    Detail("Чтобы закончить передачу, нажми «Остановить» в Relay или в уведомлении. При сворачивании связь продолжается.")
+    Detail(label(R.string.guide_chat))
+    Detail(label(R.string.guide_end))
 }

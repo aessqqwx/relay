@@ -28,7 +28,6 @@ internal val LocalMotion = staticCompositionLocalOf { true }
 internal fun WavePlayer(player: Practice) {
     val animate = LocalMotion.current
     val playing = !player.paused
-    val shape by animateFloatAsState(if (playing) 16f else 30f, tween(if (animate) 220 else 0), label = "shape")
     val wave = animateFloatAsState(if (playing && animate) 1f else 0f, tween(240), label = "height")
     val progress = animateFloatAsState(player.playbackMs.toFloat() / player.playbackDuration.coerceAtLeast(1),
         tween(if (animate && playing) 85 else 0, easing = LinearEasing), label = "position")
@@ -75,7 +74,7 @@ internal fun WavePlayer(player: Practice) {
                         if (center) player.pause(playing) else player.jump((i - 1) * 10000)
                     }, modifier = Modifier.weight((if (center) 1.65f else 1f) + extra).height(60.dp)
                         .semantics { contentDescription = title },
-                        interactionSource = source[i], shape = RoundedCornerShape(if (center) shape.dp else 30.dp),
+                        interactionSource = source[i], shape = androidx.compose.foundation.shape.CircleShape,
                         contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = if (center) Accent else Plate,
                             contentColor = if (center) Ink else Paper)) {

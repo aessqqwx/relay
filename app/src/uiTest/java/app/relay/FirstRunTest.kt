@@ -16,6 +16,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -65,16 +66,29 @@ class FirstRunTest {
         error("Missing visible '$label'. Labels: ${all(semantics.rootSemanticsNode).map { it.labels() to it.boundsInWindow }}")
     }
 
-    private fun tap(label: String) {
+    private fun tap(label: String, capture: Boolean = false) {
         val center = find(label).boundsInWindow.center
         val now = SystemClock.uptimeMillis()
+        if (capture) {
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(10))
+        }
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, center.x, center.y, 0)
             event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
             try {
                 assertTrue("No touch target for $label", window.dispatchTouchEvent(event))
             } finally { event.recycle() }
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(30))
+            val clock = shadowOf(Looper.getMainLooper())
+            if (capture && action == MotionEvent.ACTION_UP) {
+                clock.idleFor(Duration.ofMillis(20))
+                val start = SystemClock.uptimeMillis()
+                for (ms in listOf(0, 60, 130, 260)) {
+                    clock.idleFor(Duration.ofMillis((start + ms - SystemClock.uptimeMillis()).coerceAtLeast(0)))
+                    screenshot("transition-$ms")
+                }
+                ShadowChoreographer.setPaused(false)
+            } else clock.idleFor(Duration.ofMillis(30))
         }
         settle()
     }
@@ -105,7 +119,7 @@ class FirstRunTest {
             find("Принтер")
             screenshot("03-start")
             assertTrue(activity.getSharedPreferences("appearance",0).getBoolean("onboarded",false))
-            tap("Плеер")
+            tap("Плеер", capture = true)
             find("Открыть TXT")
             screenshot("04-text")
             tap("Аудио")

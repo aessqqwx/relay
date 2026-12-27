@@ -1,5 +1,6 @@
 package app.relay.ui
 
+import androidx.compose.ui.res.stringResource as label
 import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
@@ -46,16 +47,16 @@ internal fun ProtectionScreen() = Body {
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    Title("Управление")
-    Setting("Вибрация","1 импульс — строка, 2 — связь вернулась, 3 — потеряна", haptics) {
+    Title(label(R.string.controls))
+    Setting(label(R.string.vibrations),label(R.string.vibration_tip), haptics) {
         haptics = it
         Haptics.enable(context,it)
     }
-    Setting("Кнопки громкости","Удерживай + или − на экране плеера для смены строк в ручном режиме или по таймеру.",keys) {
+    Setting(label(R.string.volume_keys),label(R.string.volume_keys_tip),keys) {
         keys = it
         prefs.edit().putBoolean("keys",it).apply()
     }
-    Setting("Мини-пульт","Поверх других приложений во время связи или фонового воспроизведения. Перетаскивай за точки.", overlay && permitted) {
+    Setting(label(R.string.remote),label(R.string.remote_tip), overlay && permitted) {
         if (it && !permitted) open(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,true)
         else {
             overlay = it
@@ -64,13 +65,13 @@ internal fun ProtectionScreen() = Body {
             PlayerService.refreshControls()
         }
     }
-    if (!permitted) Detail("Для пульта разреши показ поверх окон в Android и включи пульт здесь.")
-    Detail("Добавь плитку Relay через редактирование шторки. Она открывает «Связь» или ставит активный микрофон на паузу и возобновляет передачу.")
+    if (!permitted) Detail(label(R.string.remote_permission))
+    Detail(label(R.string.tile_hint))
     HorizontalDivider(color=Line)
-    Title("Работа в фоне")
-    Detail(if (exempt) "✓ Android не оптимизирует батарею для Relay" else "Android может ограничивать расход батареи")
-    Detail(if (limited) "Работа в фоне ограничена" else "✓ Системного запрета на работу в фоне нет", if(limited) Coral else Accent)
-    Secondary("Оптимизация батареи") { open(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
-    Secondary("Сведения о Relay") { open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,true) }
-    Detail("Если Android завершает сеанс, проверь автозапуск Relay в настройках приложений и закрепи Relay в недавних. Эти два параметра проверяются вручную.")
+    Title(label(R.string.background))
+    Detail(if (exempt) label(R.string.battery_free) else label(R.string.battery_limit))
+    Detail(if (limited) label(R.string.bg_limited) else label(R.string.bg_free), if(limited) Coral else Accent)
+    Secondary(label(R.string.battery)) { open(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
+    Secondary(label(R.string.app_info)) { open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,true) }
+    Detail(label(R.string.xos_tip))
 }
