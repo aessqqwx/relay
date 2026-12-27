@@ -50,7 +50,7 @@ internal class Remote(private val host: Service) {
             button("◀", if (p.whole) "Назад 10 секунд" else "Предыдущая строка") {
                 if (p.whole) p.jump(-10000) else p.stepLine(-1)
             }
-            button(if (p.paused) "▶" else "Ⅱ", if (p.paused) "Продолжить" else "Пауза") { p.pause(!p.paused) }
+            button(if (p.paused || p.awaitingNext) "▶" else "Ⅱ", p.playLabel, p::togglePlayback)
             button("▶|", if (p.whole) "Вперёд 10 секунд" else "Следующая строка") {
                 if (p.whole) p.jump(10000) else p.stepLine(1)
             }

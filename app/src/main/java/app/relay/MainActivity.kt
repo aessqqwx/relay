@@ -50,7 +50,9 @@ class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf(Page.Home)
     private var returnTo by mutableStateOf(Page.Home)
     private var missing by mutableStateOf<PermissionStep?>(null)
-    private var denied by mutableStateOf(false)
+    private var purpose by mutableStateOf(AccessPurpose.Live)
+    private var deniedPermission by mutableStateOf<String?>(null)
+    private var pendingPermission: String? = null
     private var test by mutableStateOf(false)
     private var practicePermission = false
     private var deviceQuery: Job? = null
@@ -79,9 +81,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private val request = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied = !granted
+        deniedPermission = pendingPermission.takeUnless { granted }
+        pendingPermission = null
         if (practicePermission) {
             practicePermission = false
+            if (granted) practice.setDelay(0)
             practice.automatic = granted
             if (!granted) report(R.string.mic_needed)
         }
@@ -116,7 +120,6 @@ class MainActivity : ComponentActivity() {
         )
         mode = selection.mode
         selectedAddress = selection.address
-        checkAccess()
         screen = when {
             RelayService.controller.current.active -> Page.Home
             savedInstanceState != null -> restorePage(savedInstanceState.getString("page"))
@@ -124,8 +127,12 @@ class MainActivity : ComponentActivity() {
             else -> Page.Home
         }
         returnTo = restorePage(savedInstanceState?.getString("return"))
+        purpose = AccessPurpose.entries.firstOrNull { it.name == savedInstanceState?.getString("purpose") } ?: AccessPurpose.Live
+        deniedPermission = savedInstanceState?.getString("denied")
+        pendingPermission = savedInstanceState?.getString("pending")
         test = RelayService.controller.current.active && savedInstanceState?.getBoolean("test") == true
         practicePermission = savedInstanceState?.getBoolean("practicePermission") == true
+        checkAccess()
         if (BuildConfig.PRACTICE) scope.launch(Dispatchers.IO) {
             Narrator.cleanCache(applicationContext)
         }
@@ -141,8 +148,8 @@ class MainActivity : ComponentActivity() {
                 bluetoothAllowed = bluetoothAllowed, micAllowed = micAllowed, noticesAllowed = noticesAllowed,
                 systemSettings = ::applicationSettings,
                 source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aessqqwx/relay"))) },
-                page = screen, navigate = ::navigate, step = missing, denied = denied,
-                practiceAccess = returnTo == Page.Practice,
+                page = screen, navigate = ::navigate, step = missing, purpose = purpose,
+                denied = deniedPermission != null && missing?.permission == deniedPermission,
                 request = ::ask, settings = ::appSettings,
                 devices = devices, selectedAddress = selectedAddress,
                 selected = output, pick = ::choose,
@@ -174,7 +181,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun incoming(intent: Intent) {
-        if (intent.action == "app.relay.OPEN_LIVE") {
+        if (intent.action == "app.relay.OPEN_PLAYER") {
+            if (BuildConfig.PRACTICE && practice.background) navigate(Page.Practice)
+            return
+        }
+        // The live notification opens this activity without an action.
+        if (intent.action == null && RelayService.controller.current.active) {
             if (screen != Page.Welcome && !practice.busy) navigate(Page.Home)
             return
         }
@@ -224,6 +236,9 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("page", screen.name)
         outState.putString("return", returnTo.name)
+        outState.putString("purpose", purpose.name)
+        outState.putString("denied", deniedPermission)
+        outState.putString("pending", pendingPermission)
         outState.putBoolean("practicePermission", practicePermission)
         outState.putBoolean("test", test)
         super.onSaveInstanceState(outState)
@@ -292,23 +307,36 @@ class MainActivity : ComponentActivity() {
             .putBoolean("motion", value.motion).putBoolean("blur", value.blur).apply()
     }
 
+    private fun finishWelcome() {
+        lookPrefs.edit().putBoolean("onboarded", true).apply()
+        screen = Page.Home
+        returnTo = Page.Home
+    }
+
     private fun navigate(to: Page) {
-        if (screen == Page.Welcome && to != Page.Welcome) {
-            lookPrefs.edit().putBoolean("onboarded",true).apply()
-            returnTo = Page.Home
+        if (to == Page.Practice && !BuildConfig.PRACTICE) return
+        if (to == Page.Practice && RelayService.controller.current.active) {
+            Toast.makeText(this, "Сначала останови передачу на вкладке «Связь».", Toast.LENGTH_SHORT).show()
+            return
         }
-        if (to == Page.Practice && (!BuildConfig.PRACTICE || RelayService.controller.current.active)) return
         if (screen == Page.Practice && to != screen) practice.leaveScreen()
-        if (to == Page.Devices || to == Page.Access) {
-            if (screen in tabs || screen == Page.Permissions) returnTo = screen
-            denied = false
-            if (to == Page.Devices && !allowed(Manifest.permission.BLUETOOTH_CONNECT)) {
+        when {
+            to == Page.Back -> screen = returnTo
+            to == Page.Home && (screen == Page.Welcome ||
+                screen == Page.Access && purpose == AccessPurpose.Welcome) -> finishWelcome()
+            to == Page.Access || to == Page.Devices -> {
+                returnTo = screen
+                purpose = when {
+                    to == Page.Devices -> AccessPurpose.Devices
+                    screen == Page.Welcome -> AccessPurpose.Welcome
+                    screen == Page.Latency -> AccessPurpose.Measurement
+                    else -> AccessPurpose.Live
+                }
                 screen = Page.Access
-                return
             }
+            else -> screen = to
         }
-        screen = if (to == Page.Back) returnTo else to
-        if (screen == Page.Access) checkAccess()
+        checkAccess()
     }
 
     private fun checkAccess() {
@@ -316,36 +344,61 @@ class MainActivity : ComponentActivity() {
         micAllowed = allowed(Manifest.permission.RECORD_AUDIO)
         noticesAllowed = notificationsReady()
         if (!micAllowed) practice.automatic = false
-        missing = when {
-            !allowed(Manifest.permission.BLUETOOTH_CONNECT) -> PermissionStep.Bluetooth
-            !allowed(Manifest.permission.RECORD_AUDIO) -> PermissionStep.Microphone
-            Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS) -> PermissionStep.Notification
-            !notificationsReady() -> PermissionStep.Settings
-            else -> null
+        if (!bluetoothAllowed) {
+            deviceQuery?.cancel()
+            devices = Devices()
+            output = null
+            practice.onDevice(null)
+            if (screen == Page.Devices) {
+                purpose = AccessPurpose.Devices
+                screen = Page.Access
+            }
         }
+        val state = AccessState(bluetoothAllowed, micAllowed, noticesAllowed,
+            Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS))
         if (screen == Page.Access) {
-            if (returnTo == Page.Practice && allowed(Manifest.permission.BLUETOOTH_CONNECT)) screen = Page.Devices
-            else if (missing == null) screen = if (output != null) returnTo else Page.Devices
-        } else if (screen == Page.Devices && missing == PermissionStep.Bluetooth) {
-            screen = Page.Access
+            missing = state.next(purpose)
+            if (missing != null) return
+            // A grant never starts recording or playback. Return to the original action.
+            when (purpose) {
+                AccessPurpose.Welcome -> finishWelcome()
+                AccessPurpose.Devices -> screen = Page.Devices
+                else -> screen = returnTo
+            }
         }
+        missing = state.next(AccessPurpose.Live)
     }
 
     private fun ask() {
+        if (pendingPermission != null || screen != Page.Access) return
         val permission = missing?.permission
-        if (permission == null || denied && !shouldShowRequestPermissionRationale(permission)) appSettings()
-        else request.launch(permission)
+        if (permission == null || deniedPermission == permission && !shouldShowRequestPermissionRationale(permission)) {
+            appSettings()
+        } else {
+            pendingPermission = permission
+            request.launch(permission)
+        }
     }
 
     private fun setAutomatic(enable: Boolean) {
         if (enable && !allowed(Manifest.permission.RECORD_AUDIO)) {
+            if (pendingPermission != null) return
+            if (deniedPermission == Manifest.permission.RECORD_AUDIO &&
+                !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+                applicationSettings()
+                return
+            }
             practicePermission = true
+            pendingPermission = Manifest.permission.RECORD_AUDIO
             request.launch(Manifest.permission.RECORD_AUDIO)
-        } else practice.automatic = enable
+        } else {
+            if (enable) practice.setDelay(0)
+            practice.automatic = enable
+        }
     }
 
     private fun refreshDevices() {
-        if (isDestroyed) return
+        if (isDestroyed || !bluetoothAllowed) return
         deviceQuery?.cancel()
         deviceQuery = scope.launch {
             devices = withContext(Dispatchers.IO) { applicationContext.devices() }
@@ -395,7 +448,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun appSettings() {
-        if (missing == PermissionStep.Settings) {
+        if (missing == PermissionStep.Settings || missing == PermissionStep.Notification) {
             open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         } else applicationSettings()
     }

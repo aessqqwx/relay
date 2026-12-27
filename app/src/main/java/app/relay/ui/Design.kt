@@ -6,6 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.res.stringResource
@@ -79,7 +84,13 @@ fun Body(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun Title(label: String) {
-    Text(label.uppercase(), fontSize = if(label.length>17) 23.sp else 28.sp, lineHeight = 31.sp, letterSpacing = (-1.1).sp, fontWeight = FontWeight.Black)
+    val size = when {
+        LocalDensity.current.fontScale > 1.15f -> 22
+        label.length > 17 -> 23
+        else -> 28
+    }
+    Text(label.uppercase(), Modifier.semantics { heading() }, fontSize = size.sp,
+        lineHeight = (size + 4).sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Black)
 }
 
 @Composable
@@ -95,17 +106,17 @@ fun Primary(label: String, enabled: Boolean = true, stop: Boolean = false, click
             disabledContentColor = Color(0xffbebbb6), disabledContainerColor = Plate,
             containerColor = color, contentColor = Ink)) {
         androidx.compose.animation.AnimatedVisibility(stop,enter=androidx.compose.animation.fadeIn(tween(if(LocalMotion.current) MOVE else 0)),exit=androidx.compose.animation.fadeOut(tween(if(LocalMotion.current) 120 else 0))) { Spacer(Modifier.padding(end = 10.dp).size(12.dp).background(Ink, RoundedCornerShape(3.dp))) }
-        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, textAlign=TextAlign.Center)
     }
 }
 
 @Composable
 fun Secondary(label: String, enabled: Boolean = true, click: () -> Unit) {
     TextButton(onClick = click, enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         shape = RoundedCornerShape(13.dp),
         colors = ButtonDefaults.textButtonColors(containerColor = Plate, contentColor = Paper)) {
-        Text(label, fontSize = 14.sp)
+        Text(label, fontSize = 14.sp, textAlign=TextAlign.Center)
     }
 }
 
@@ -118,21 +129,27 @@ fun BackButton(click: () -> Unit) {
 
 @Composable
 fun Setting(label: String, hint: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(checked, role=Role.Switch, onValueChange=change),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 14.dp)) {
             Text(label, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Detail(hint)
         }
-        Switch(checked = checked, onCheckedChange = change, modifier = Modifier.semantics { contentDescription = label })
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
 @Composable
-fun Entry(title: String, subtitle: String, selected: Boolean = false, click: () -> Unit) {
+fun Entry(title: String, subtitle: String, selected: Boolean = false,
+          leading: (@Composable () -> Unit)? = null, click: () -> Unit) {
     Surface(onClick = click, color = Plate, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Detail(subtitle, if (selected) Accent else Faint)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Faint)
@@ -174,13 +191,24 @@ internal fun PhoenixGlow() {
 
 @Composable
 internal fun Options(values: List<String>, index: Int, select: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        values.forEachIndexed { i, name ->
-            TextButton({ select(i) }, Modifier.weight(1f), contentPadding = PaddingValues(2.dp),
-                colors = ButtonDefaults.textButtonColors(containerColor = if (index == i) Accent else Plate,
-                    contentColor = if (index == i) Ink else Paper)) {
-                Text(name, fontSize = 12.sp)
-            }
+    @Composable fun Choice(i: Int, modifier: Modifier) {
+        val active = index == i
+        Box(modifier.heightIn(min=48.dp).clip(RoundedCornerShape(24.dp))
+            .selectable(active, role=Role.RadioButton) { select(i) }
+            .padding(vertical=4.dp).fillMaxWidth().background(if (active) Accent else Plate, RoundedCornerShape(24.dp))
+            .padding(horizontal=3.dp, vertical=9.dp), contentAlignment=Alignment.Center) {
+            Text(values[i], color=if (active) Ink else Paper, fontSize=12.sp, lineHeight=20.sp,
+                fontWeight=FontWeight.Bold, textAlign=TextAlign.Center)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val measure = androidx.compose.ui.text.rememberTextMeasurer()
+        val style = LocalTextStyle.current.copy(fontWeight=FontWeight.Bold, fontSize=12.sp)
+        val width = with(LocalDensity.current) { (maxWidth / values.size - 11.dp).roundToPx() }
+        val stack = values.any { measure.measure(it, style, maxLines=1, softWrap=false).size.width > width }
+        if (stack) Column { values.indices.forEach { Choice(it, Modifier.fillMaxWidth()) } }
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            values.indices.forEach { Choice(it, Modifier.weight(1f)) }
         }
     }
 }

@@ -9,6 +9,18 @@ import org.junit.Test
 import java.nio.charset.MalformedInputException
 
 class PracticeTest {
+    @Test fun singleRecordingPlaysTheTrimAndSeeksRelativeToIt() {
+        val trimmed = trimLine(listOf(Fragment("",0,60000)),0,3250,15250,60000)
+        val window = playbackWindow(trimmed,60000)
+        assertEquals(PlaybackWindow(3250,15250),window)
+        assertEquals(12000,window.duration)
+        assertEquals(0,window.seek(2500,-10000))
+        assertEquals(11900,window.seek(2500,10000))
+        assertEquals(0,PlaybackWindow(99,101).seek(0,10000))
+        assertEquals(PlaybackWindow(0,60000),playbackWindow(splitPart(trimmed.single(),9000),60000))
+        assertEquals(PlaybackWindow(0,60000),playbackWindow(listOf(Fragment("Строка",400,950)),60000))
+    }
+
     @Test fun verseSeparatorsAndContinuousPhrases() {
         val lines = listOf("Одна строка", "Ещё одна", "Третья строка", "Четвёртая")
         assertEquals(lines, userLines(lines.joinToString("\u2028")).map { it.text })

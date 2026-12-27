@@ -5,6 +5,7 @@ plugins {
 }
 
 val liveOnly = providers.gradleProperty("liveOnly").orNull.toBoolean()
+val uiChecks = providers.gradleProperty("uiChecks").orNull.toBoolean()
 android {
     namespace = "app.relay"
     compileSdk = 35
@@ -15,8 +16,8 @@ android {
         applicationId = "app.relay"
         minSdk = 31
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 10
+        versionName = "1.7.0"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "PRACTICE", (!liveOnly).toString())
     }
@@ -29,6 +30,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    if (uiChecks) {
+        require(!liveOnly) { "UI walkthroughs require the complete Relay app" }
+        sourceSets.getByName("test").java.srcDir("src/uiTest/java")
+        testOptions.unitTests.isIncludeAndroidResources = true
     }
 }
 kotlin {
@@ -78,4 +84,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android SDK stubs do not implement org.json in JVM tests. Apache-2.0, test classpath only.
     testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
+    // Robolectric (MIT) runs optional Android UI checks on the JVM.
+    if (uiChecks) testImplementation("org.robolectric:robolectric:4.14.1")
 }

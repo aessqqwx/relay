@@ -38,6 +38,7 @@ class Narrator(private val context: Context) : AutoCloseable {
     private val speaker = TextToSpeech(context) { ready.complete(it) }
 
     suspend fun render(text: String): ShortArray {
+        if (text.length > TextToSpeech.getMaxSpeechInputLength()) throw AudioFault(R.string.tts_length)
         if (withTimeoutOrNull(10_000) { ready.await() } != TextToSpeech.SUCCESS) {
             throw AudioFault(R.string.tts_error)
         }

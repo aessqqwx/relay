@@ -20,7 +20,7 @@
     <string name="open_player">Открыть плеер</string>
     <string name="starting_hint">Дождись включения микрофона.</string>
     <string name="live_hint">Говори в микрофон телефона.</string>
-    <string name="paused_hint">Чтобы тебя снова слышали, нажми «Продолжить».</string>
+    <string name="paused_hint">Нажми «Продолжить» для связи.</string>
     <string name="stopping_hint">Отключаем микрофон.</string>
     <string name="change_device">Сменить</string>
     <string name="pause">Пауза</string>
