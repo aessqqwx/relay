@@ -16,7 +16,7 @@ import app.relay.session.RelayService
 import kotlinx.coroutines.*
 
 @Composable
-internal fun LatencyScreen(route: Output?, allowed: Boolean, permissions: () -> Unit) = Body {
+internal fun LatencyScreen(route: Output?, allowed: Boolean, permissions: () -> Unit, choose: () -> Unit) = Body {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -41,9 +41,10 @@ internal fun LatencyScreen(route: Output?, allowed: Boolean, permissions: () -> 
     }
     Detail("Сними наушник и поднеси его к нижнему микрофону телефона. Проверь небольшую громкость и тишину вокруг. Прозвучит короткий сигнал.")
     Detail("Некоторые наушники останавливают воспроизведение при снятии. Микрофон работает только во время проверки, звук не сохраняется.")
-    if (!allowed) Secondary("Разрешить микрофон",click = permissions)
+    if (route == null) Primary("Выбрать наушники", click = choose)
+    else if (!allowed) Primary("Разрешить микрофон", click = permissions)
     else if (measurement != null) Primary("Прервать тест",stop=true) { measurement?.cancel() }
-    else if (route != null) Primary("Запустить тест") {
+    else Primary("Запустить тест") {
         if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || measurement != null) return@Primary
         measurement = scope.launch(start=CoroutineStart.LAZY) {
             val controller = RelayService.controller

@@ -38,21 +38,35 @@ import app.relay.R
 import app.relay.bluetooth.Output
 import app.relay.practice.*
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 @Composable
 fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                    voice: () -> Unit, file: (Boolean) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var discardOnGrant by rememberSaveable { mutableStateOf(false) }
+    var micDenied by rememberSaveable { mutableStateOf(false) }
     val mic = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            if (discardOnGrant && practice.draft && !practice.hasAudio) practice.reset()
-            practice.record()
-        } else android.widget.Toast.makeText(context, "Для записи нужен микрофон", android.widget.Toast.LENGTH_SHORT).show()
+            practice.record(replaceText = discardOnGrant)
+        } else micDenied = true
         discardOnGrant = false
     }
+    if (micDenied) AlertDialog(
+        onDismissRequest = { micDenied = false },
+        title = { Text("Нет доступа к микрофону") },
+        text = { Text("Разреши Relay использовать микрофон в настройках Android и снова нажми «Начать запись».") },
+        confirmButton = { TextButton({
+            micDenied = false
+            runCatching { context.startActivity(android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:" + context.packageName))) }
+                .onFailure { android.widget.Toast.makeText(context, R.string.open_error, android.widget.Toast.LENGTH_SHORT).show() }
+        }) { Text("Настройки") } },
+        dismissButton = { TextButton({ micDenied = false }) { Text("Закрыть") } }
+    )
     var track by remember { mutableIntStateOf(-1) }
     if (track in practice.parts.indices && practice.hasAudio) {
         TrackEditor(practice,track,selected) { track = -1 }
@@ -66,7 +80,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
     if (replaceDraft) AlertDialog(
         onDismissRequest = { replaceDraft = false },
         title = { Text("Перейти к диктофону?") },
-        text = { Text("Текст черновика будет удалён.") },
+        text = { Text("Готовая запись заменит текст черновика. При отмене текст останется.") },
         confirmButton = { TextButton({
             replaceDraft = false
             discardOnGrant = true
@@ -94,7 +108,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             Glass(Modifier.fillMaxWidth()) {
                 Title("%02d:%02d".format(practice.seconds / 60, practice.seconds % 60))
             }
-            Detail("Встроенный микрофон · до 5 минут. При сворачивании запись завершится.")
+            Detail("Встроенный микрофон · до ${practice.recordingLimit} мин. При сворачивании запись завершится.")
             Primary("Завершить запись", stop = true) { practice.finishCapture() }
             Secondary("Отменить") { practice.stop() }
         }
@@ -105,10 +119,10 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             Secondary(label(R.string.cancel)) { practice.stop() }
         }
         practice.stage == Stage.Complete -> Body {
-            Title(label(R.string.finished))
+            Title(if (practice.whole) "Запись прослушана" else "Все строки прочитаны")
             if (selected == null) Primary(label(R.string.choose), click = choose)
             else Primary(label(R.string.start_again)) { practice.play(selected, practice.whole) }
-            Secondary("К строкам") { practice.select(0) }
+            Secondary(if (practice.whole) "К записи" else "К строкам") { practice.select(0) }
         }
         practice.busy && practice.parts.isNotEmpty() -> Body {
             val part = practice.parts[practice.index]
@@ -123,15 +137,18 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             if (practice.hasAudio) Glass(Modifier.fillMaxWidth()) { RecordingPreview(practice, part) }
             else LinearProgressIndicator(progress = { (practice.index + 1f) / practice.parts.size },
                 modifier = Modifier.fillMaxWidth())
-            Title(label(when (practice.stage) {
+            if (practice.paused) Title("На паузе") else Title(label(when (practice.stage) {
                 Stage.Play -> R.string.playing
                 Stage.OpeningMic -> R.string.opening_mic
                 Stage.Speaking -> R.string.speaking
                 else -> R.string.repeat_now
             }))
-            if (part.text.isNotBlank()) Text(part.text, fontSize = 26.sp, lineHeight = 34.sp)
+            if (part.text.isNotBlank()) key(practice.index) {
+                Text(part.text, Modifier.heightIn(max=195.dp).verticalScroll(rememberScrollState()),
+                    fontSize = 24.sp, lineHeight = 31.sp)
+            }
             if (part.end != 0) Detail(label(R.string.range, part.start / 1000f, part.end / 1000f))
-            if (!practice.automatic) {
+            if (practice.background && (practice.timer > 0 || !practice.waiting)) {
                 if (practice.timer > 0 && practice.waiting) Title("${practice.seconds} с")
                 Secondary(if (practice.paused) "Продолжить" else "Пауза") { practice.pause(!practice.paused) }
             }
@@ -150,72 +167,14 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             }
             Secondary(label(R.string.stop)) { practice.stop() }
         }
-        practice.parts.isEmpty() -> Body {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
-                Box(Modifier.weight(1f)) { Title("Аудио и текст") }
-                if (practice.draft) IconButton({ remove = true }) {
-                    Icon(Icons.Default.Delete, "Очистить черновик", tint = Faint)
-                }
-            }
-            if (!practice.draft && practice.count > 0) TextButton({ practice.switchTo(practice.count - 1) }) {
-                Text("К открытым файлам (${practice.count})")
-            }
-            if (practice.message != 0) Detail(label(practice.message), Coral)
-            practice.notice?.let { Detail(it) }
-            Glass(Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Detail(if (practice.hasAudio) "01   /   Файл готов" else "01   /   Аудио", Accent)
-                    if (practice.hasAudio) Text(practice.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    else Text("MP3, M4A, AAC или WAV · до 10 минут", color = Paper, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            Secondary(if (practice.hasAudio) "Заменить файл" else "Выбрать аудио") { file(true) }
-                        }
-                        if (!practice.hasAudio) Box(Modifier.weight(1f)) {
-                            Secondary("Записать голос") {
-                                if (practice.draft) replaceDraft = true
-                                else mic.launch(android.Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
-                    }
-                    if (!practice.hasAudio) Text("Запись диктофона хранится только в памяти.", fontSize = 13.sp,
-                        lineHeight = 17.sp, color = Faint)
-                }
-            }
-            Glass(Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Detail("02   /   Текст", Accent)
-                        Spacer(Modifier.weight(1f))
-                        TextButton({ file(false) }) {
-                            DocumentGlyph()
-                            Spacer(Modifier.width(6.dp))
-                            Text("Загрузить TXT")
-                        }
-                    }
-                    OutlinedTextField(practice.text, practice::editText,
-                        minLines = 3, maxLines = 7, modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = Faint.copy(alpha = .46f),
-                            unfocusedContainerColor = Ink.copy(alpha = .40f), focusedContainerColor = Ink.copy(alpha = .65f)),
-                        placeholder = { Text("Название\nПервая строка\nВторая строка") })
-                    Text("Каждая непустая строка звучит отдельно.", fontSize = 13.sp, lineHeight = 17.sp, color = Paper)
-                    val original = practice.originalText
-                    if (original != null) {
-                        TextButton({ practice.editText(original) }) { Text("Вернуть исходный текст") }
-                    } else if (practice.text.isNotBlank()) {
-                        TextButton(practice::separateSentences) { Text("Разбить по предложениям") }
-                    }
-                }
-            }
-            Button(onClick = practice::prepareText, enabled = practice.text.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                colors = ButtonDefaults.buttonColors(disabledContainerColor = Plate, disabledContentColor = Faint)) {
-                Text(if (practice.hasAudio) "Нарезать по строкам" else "Подготовить озвучку", fontSize = 16.sp)
-            }
-            if (practice.hasAudio) Secondary("Открыть без нарезки") { practice.openWhole() }
-        }
+        practice.parts.isEmpty() -> PracticeInput(practice, file, record = {
+            if (practice.draft) replaceDraft = true
+            else mic.launch(android.Manifest.permission.RECORD_AUDIO)
+        }, clear = { remove = true })
         else -> key(practice.slot) {
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            val motion = LocalMotion.current
             LazyColumn(Modifier.fillMaxSize().pointerInput(practice.slot, practice.count) {
                 var distance = 0f
                 val threshold = 52.dp.toPx()
@@ -226,43 +185,63 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                         if (distance < -threshold) practice.switchTo(practice.slot + 1)
                     }
                 ) { change, dx -> change.consume(); distance += dx }
-            }, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 30.dp),
+            }, state = listState, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 30.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val wholeOnly = practice.singleRecording
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { Title("Выполнено") }
-                        IconButton({ practice.add() }, enabled = practice.count < 3) {
+                        Box(Modifier.weight(1f)) { Title(if (wholeOnly) "Запись" else "По строкам") }
+                        IconButton({ practice.add() }, enabled = practice.count < 3 && !practice.libraryWorking) {
                             Icon(Icons.Default.Add, label(R.string.reset), tint = if (practice.count < 3) Accent else Faint)
                         }
-                        IconButton({ remove = true }) { Icon(Icons.Default.Delete, "Закрыть файл") }
+                        IconButton({ remove = true }, enabled = !practice.libraryWorking) {
+                            Icon(Icons.Default.Delete, "Закрыть материал")
+                        }
                     }
                     Glass(Modifier.fillMaxWidth()) { FileStrip(practice) }
-                    LibrarySave(practice)
-                    if (!practice.hasAudio) Secondary("Расставить паузы") { lines = true }
-                    if (practice.count == 3) {
-                        Detail("Открыты три файла. Закрой один, чтобы добавить новый.")
-                    }
                     if (practice.message != 0) Detail(label(practice.message), Coral)
+                    if (selected == null) {
+                        Detail("Материал готов. Выбери Bluetooth-наушники для прослушивания.")
+                        Primary(label(R.string.choose), click = choose)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(selected.name, Modifier.weight(1f), maxLines=1, overflow=TextOverflow.Ellipsis)
+                            TextButton(choose) { Text("Сменить") }
+                        }
+                        if (wholeOnly) Primary("Слушать запись") { practice.play(selected, true) }
+                        else Primary(label(R.string.play, practice.index + 1)) { practice.play(selected) }
+                    }
+                    if (!wholeOnly) {
+                        val pause = when {
+                            practice.timer > 0 -> "Следующая строка через ${practice.timer} с"
+                            practice.automatic -> "Продолжение после ответа вслух"
+                            else -> "После строки нажми «Дальше»"
+                        }
+                        Entry("Озвучка и паузы", pause, click = voice)
+                    }
                     if (practice.hasAudio) {
                         RecordingPreview(practice, practice.parts[practice.index])
-                        Secondary("Изменить границы · строка ${practice.index+1}") { track = practice.index }
-                        if (practice.parts.size > 1) Detail("Границы рассчитаны по длине строк. Проверь их перед прослушиванием.")
-                    }
-                    Entry(selected?.name ?: label(R.string.choose), label(R.string.practice_devices), click = choose)
-                    if (practice.hasAudio && selected != null) {
-                        Primary("Слушать целиком") { practice.play(selected, true) }
-                    }
-                    TextButton(voice) { Text("Паузы и озвучка") }
-                    if (selected != null) Primary(label(R.string.play, practice.index + 1)) { practice.play(selected) }
-                    Detail(label(R.string.part, practice.index + 1, practice.parts.size), Accent)
+                        Secondary(if (wholeOnly) "Обрезать или разделить" else "Изменить границы · строка ${practice.index+1}") {
+                            track = practice.index
+                        }
+                        if (!wholeOnly && selected != null) Secondary("Слушать целиком") { practice.play(selected, true) }
+                        if (practice.parts.size > 1) Detail("Уточни границы по звуковой волне, если пауза попала на слово.")
+                    } else Secondary("Расставить паузы") { lines = true }
+                    LibrarySave(practice)
+                    if (practice.count == 3) Detail("Закрой один из трёх открытых материалов, чтобы добавить новый.")
+                    if (!wholeOnly) Detail("Выбери строку для начала", Accent)
                 }
             }
             itemsIndexed(practice.parts) { i, part ->
                 if (part.newStanza) Spacer(Modifier.height(20.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).clickable { practice.select(i) }.padding(vertical = 10.dp)) {
-                        Text(label(R.string.chunk, i + 1), color = if (i == practice.index) Accent else Faint,
+                    Column(Modifier.weight(1f).clickable {
+                        practice.select(i)
+                        scope.launch { if (motion) listState.animateScrollToItem(0) else listState.scrollToItem(0) }
+                    }.padding(vertical = 10.dp)) {
+                        Text(if (practice.singleRecording) "Выделенный фрагмент" else label(R.string.chunk, i + 1),
+                            color = if (i == practice.index) Accent else Faint,
                             fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         if (part.text.isNotEmpty()) Text(part.text, fontSize = 17.sp, lineHeight = 23.sp)
                         if (part.end > 0) Detail(label(R.string.range, part.start / 1000f, part.end / 1000f))
@@ -481,15 +460,18 @@ internal fun WorkProgress(practice: Practice) {
 private fun FileStrip(practice: Practice) {
     val pos = practice.slot
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ practice.switchTo(pos - 1) }, enabled = pos > 0) {
+        if (practice.count > 1) IconButton({ practice.switchTo(pos - 1) }, enabled = pos > 0) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Предыдущий файл")
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(practice.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
-            Text("Файл ${pos + 1} из ${practice.count}   ·   ${practice.parts.size} фр.   ·   100%",
-                color = Accent, fontSize = 12.sp)
+            val progress = if (practice.singleRecording)
+                "%d:%02d".format(practice.playbackDuration / 60000, practice.playbackDuration / 1000 % 60)
+                else label(R.string.part, practice.index + 1, practice.parts.size)
+            Text(if (practice.count > 1) "${pos+1}/${practice.count}  ·  $progress" else progress,
+                color = Accent, fontSize = 13.sp)
         }
-        IconButton({ practice.switchTo(pos + 1) }, enabled = pos + 1 < practice.count) {
+        if (practice.count > 1) IconButton({ practice.switchTo(pos + 1) }, enabled = pos + 1 < practice.count) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Следующий файл")
         }
     }
@@ -534,7 +516,7 @@ private fun LineEditor(practice: Practice, close: () -> Unit) {
 }
 
 @Composable
-private fun DocumentGlyph() {
+internal fun DocumentGlyph() {
     val ink = Accent
     Canvas(Modifier.size(18.dp)) {
         val width = 1.5.dp.toPx()

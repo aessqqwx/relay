@@ -1,5 +1,17 @@
 package app.relay.practice
 
+// The standalone recorder and a file opened without text use the saved trim.
+// For line exercises "Слушать целиком" deliberately plays the original.
+internal data class PlaybackWindow(val start: Int, val end: Int) {
+    val duration get() = end - start
+    fun seek(position: Int, delta: Int) = (position + delta).coerceIn(0, (duration - 100).coerceAtLeast(0))
+}
+
+internal fun playbackWindow(parts: List<Fragment>, duration: Int): PlaybackWindow {
+    val clip = parts.singleOrNull()?.takeIf { it.text.isBlank() && it.start in 0 until it.end && it.end <= duration }
+    return if (clip == null) PlaybackWindow(0, duration) else PlaybackWindow(clip.start, clip.end)
+}
+
 // Each non-empty user line is an explicit cut. Never infer text or cuts from PCM.
 internal fun userLines(source: String, duration: Int = 0): List<Fragment> {
     val result = mutableListOf<Fragment>()

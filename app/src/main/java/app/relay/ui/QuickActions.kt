@@ -22,26 +22,14 @@ import app.relay.printing.TextDocument
 @Composable
 internal fun QuickActions(chat: () -> Unit, currentText: () -> String) {
     var show by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ActionButton(R.drawable.chat_bubble, "ChatGPT", chat)
-        ActionButton(R.drawable.printer, stringResource(R.string.printer)) { show = true }
+    Entry("ChatGPT", "Открыть приложение или сайт. Relay не читает переписку.",
+        leading = { Icon(painterResource(R.drawable.chat_bubble), null, Modifier.size(24.dp), tint=Accent) },
+        click=chat)
+    Entry("Печать текста", "Вставить текст и выбрать принтер в окне Android.",
+        leading = { Icon(painterResource(R.drawable.printer), null, Modifier.size(24.dp), tint=Accent) }) {
+        show = true
     }
     if (show) PrintDialog(currentText) { show = false }
-}
-
-@Composable
-private fun RowScope.ActionButton(icon: Int, label: String, onClick: () -> Unit) {
-    FilledTonalButton(
-        onClick = onClick,
-        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-        contentPadding = PaddingValues(horizontal = 8.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Plate, contentColor = Paper),
-    ) {
-        Icon(painterResource(icon), null, Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(label)
-    }
 }
 
 @Composable

@@ -5,6 +5,7 @@ plugins {
 }
 
 val liveOnly = providers.gradleProperty("liveOnly").orNull.toBoolean()
+val uiChecks = providers.gradleProperty("uiChecks").orNull.toBoolean()
 android {
     namespace = "app.relay"
     compileSdk = 35
@@ -15,8 +16,8 @@ android {
         applicationId = "app.relay"
         minSdk = 31
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 10
+        versionName = "1.7.0"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("boolean", "PRACTICE", (!liveOnly).toString())
     }
@@ -29,6 +30,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    if (uiChecks) {
+        require(!liveOnly) { "UI walkthroughs require the complete Relay app" }
+        sourceSets.getByName("test").java.srcDir("src/uiTest/java")
+        testOptions.unitTests.isIncludeAndroidResources = true
     }
 }
 kotlin {
@@ -76,4 +82,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    if (uiChecks) testImplementation("org.robolectric:robolectric:4.14.1")
 }

@@ -30,7 +30,7 @@ internal fun WavePlayer(player: Practice) {
     val playing = !player.paused
     val shape by animateFloatAsState(if (playing) 16f else 30f, tween(if (animate) 220 else 0), label = "shape")
     val wave = animateFloatAsState(if (playing && animate) 1f else 0f, tween(240), label = "height")
-    val progress = animateFloatAsState(player.playbackMs.toFloat() / player.duration.coerceAtLeast(1),
+    val progress = animateFloatAsState(player.playbackMs.toFloat() / player.playbackDuration.coerceAtLeast(1),
         tween(if (animate && playing) 85 else 0, easing = LinearEasing), label = "position")
     val accent = Accent
     val source = remember { List(3) { MutableInteractionSource() } }
@@ -58,7 +58,7 @@ internal fun WavePlayer(player: Practice) {
                 fun clock(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
                 Detail(clock(player.playbackMs))
                 Spacer(Modifier.weight(1f))
-                Detail(clock(player.duration))
+                Detail(clock(player.playbackDuration))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(3) { i ->

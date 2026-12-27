@@ -257,7 +257,8 @@ class RelayService : Service() {
 
     private fun notice(textId: Int): Notification {
         val immutable = PendingIntent.FLAG_IMMUTABLE
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), immutable)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
+            .setAction("app.relay.OPEN_LIVE"), immutable)
         val session = controller.sessionId
         val state = controller.current
         val token = controller.generation

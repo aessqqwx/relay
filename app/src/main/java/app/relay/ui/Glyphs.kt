@@ -120,11 +120,14 @@ internal fun SignalMic(active: Boolean, peak: Int) {
         " : +##=##+ : ", " + +#####+ + ", " +  :###:  + ", "  +.     .+  ", "   :+++++:   ", "      #      ", "   .++#++.   ") }
     val steps = remember { listOf(".",":","+","#") }
     val description = androidx.compose.ui.res.stringResource(app.relay.R.string.level)
-    Canvas(Modifier.fillMaxWidth().height(114.dp).semantics {
+    val screen = androidx.compose.ui.platform.LocalConfiguration.current
+    val space = if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.2f)
+        ((screen.screenHeightDp - 730) * .4f).coerceIn(0f, 54f) else 0f
+    Canvas(Modifier.fillMaxWidth().height((96 + space).dp).semantics {
         contentDescription = description
         progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(level,0f..1f)
     }) {
-        val pitch = 9.5.dp.toPx()
+        val pitch = minOf(size.height / 12, size.width / 37)
         val canvas = drawContext.canvas.nativeCanvas
         paint.textSize = pitch * 1.28f
         paint.color = if (active) accent.toArgb() else Paper.copy(alpha=.45f).toArgb()

@@ -20,10 +20,14 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.selects.select
 
 enum class Stage { Edit, Import, Split, Play, OpeningMic, Repeat, Speaking, Manual, Complete }
+internal enum class DraftSource { Text, File, Recorder }
 
 class Practice(private val app: Application) : AndroidViewModel(app) {
     private val settings = app.getSharedPreferences("public",0)
-    var text by mutableStateOf(settings.getString("draftText","").orEmpty())
+    // Keep the selected input while the draft UI is replaced by progress or permission pages.
+    internal var draftSource by mutableStateOf(DraftSource.Text)
+    var text by mutableStateOf(if (settings.getBoolean("draft", false)) settings.getString("draftText","").orEmpty() else "")
+    val recordingLimit get() = settings.getInt("minutes", 5).coerceIn(1, 5)
     fun saveDraft() {
         if (settings.getBoolean("draft",false)) settings.edit().putString("draftText", if(parts.isEmpty()) text else "").apply()
     }
@@ -61,6 +65,8 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     private var commands: Channel<Boolean>? = null
     val hasAudio get() = samples != null
     val duration get() = (samples?.size ?: 0) / SAMPLES_PER_MS
+    internal val singleRecording get() = hasAudio && parts.singleOrNull()?.text?.isBlank() == true
+    internal val playbackDuration get() = playbackWindow(parts, duration).duration
     val preparing get() = stage == Stage.Import || stage == Stage.Split
 
     var progress by mutableIntStateOf(0)
@@ -77,6 +83,16 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         private set
     var waiting by mutableStateOf(false)
         private set
+    internal val awaitingNext get() = background && waiting && timer == 0 && !whole
+    internal val playLabel get() = when {
+        awaitingNext -> if (index == parts.lastIndex) "Завершить" else "Дальше"
+        paused -> "Продолжить"
+        else -> "Пауза"
+    }
+
+    internal fun togglePlayback() {
+        if (awaitingNext) advance(false) else pause(!paused)
+    }
     var background by mutableStateOf(false)
         private set
     var playbackMs by mutableIntStateOf(0)
@@ -90,7 +106,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun jump(delta: Int) {
-        if (whole && busy) seek.set((playbackMs + delta).coerceIn(0, (duration - 100).coerceAtLeast(0)))
+        if (whole && busy) seek.set(playbackWindow(parts, duration).seek(playbackMs,delta))
     }
     fun pause(value: Boolean) {
         if (!background || !busy) return
@@ -103,9 +119,10 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         if (value > 0) automatic = false
     }
     fun finishCapture() { recorded = true }
-    fun record() {
-        if (busy || libraryWorking || draft || parts.isNotEmpty() || !RelayService.controller.reservePractice()) return
-        reset()
+    fun record(replaceText: Boolean = false) {
+        if (busy || libraryWorking || hasAudio || (draft && !replaceText) ||
+            parts.isNotEmpty() || !RelayService.controller.reservePractice()) return
+        message = 0
         recording = true
         recorded = false
         busy = true
@@ -113,9 +130,14 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         operation = viewModelScope.launch {
             try {
                 val audio = withContext(Dispatchers.IO) {
-                    capture(app.getSystemService(AudioManager::class.java), { recorded }, settings.getInt("minutes",5)) { seconds = it }
+                    capture(app.getSystemService(AudioManager::class.java), { recorded }, recordingLimit) { seconds = it }
                 }
                 val overview = withContext(Dispatchers.Default) { recordingPeaks(audio,2400) }
+                // Only replace the confirmed draft after a successful recording.
+                originalText = null
+                text = ""
+                notice = null
+                saveDraft()
                 samples = audio
                 peaks = overview
                 name = "Моя запись"
@@ -144,8 +166,13 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         private set
 
     internal fun editText(value: String) {
+        if (value.length > MAX_TEXT || '\u0000' in value) {
+            message = if (value.length > MAX_TEXT) R.string.too_long else R.string.import_error
+            return
+        }
         originalText = null
-        text = value.take(MAX_TEXT)
+        message = 0
+        text = value
     }
 
     internal fun separateSentences() {
@@ -157,7 +184,8 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         operation = viewModelScope.launch {
             try {
                 val split = withContext(Dispatchers.Default) { sentenceLines(original) }
-                if (split != original) {
+                if (split.length > MAX_TEXT) message = R.string.too_long
+                else if (split != original) {
                     originalText = original
                     text = split
                 }
@@ -345,6 +373,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         originalText = null
         text = ""
         slot = target
+        whole = false
         name = document.name
         source = document.uri
         libraryId = document.id
@@ -373,6 +402,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     fun reset() {
         if (busy || libraryWorking) return
+        draftSource = DraftSource.Text
         documentGeneration++
         originalText = null
         notice = null
@@ -380,6 +410,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         libraryId = null
         stage = Stage.Edit
         slot = saved.size
+        whole = false
         text = ""
         name = ""
         progress = 0
@@ -388,10 +419,22 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         peaks = FloatArray(0)
         message = 0
         index = 0
+        saveDraft()
+    }
+
+    fun detachAudio() {
+        if (busy || libraryWorking || parts.isNotEmpty()) return
+        draftSource = DraftSource.Text
+        name = ""
+        samples = null
+        peaks = FloatArray(0)
+        source = null
+        message = 0
+        progress = 0
     }
 
     fun openWhole() {
-        if (busy || duration <= 0) return
+        if (busy || duration <= 0 || text.isNotBlank() || parts.isNotEmpty()) return
         parts = listOf(Fragment("",0,duration))
         progress = 100
         message = 0
@@ -412,6 +455,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 if (lines.isEmpty()) message = R.string.empty_text else {
                     parts = lines
                     if (samples == null) name = lines.first().text.take(48)
+                    saveDraft()
                     message = 0
                     progress = 100
                 }
@@ -464,15 +508,15 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     name = filename
                     source = uri
                 } else {
-                    editText(runInterruptible(Dispatchers.IO) {
+                    val imported = runInterruptible(Dispatchers.IO) {
                         checkNotNull(app.contentResolver.openInputStream(uri)).use(::readExerciseText)
-                    })
-                    if (text.isBlank()) message = R.string.empty_text
+                    }
+                    if (imported.isBlank()) message = R.string.empty_text else editText(imported)
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
-                message = R.string.import_error
+            } catch (e: Exception) {
+                message = (e as? AudioFault)?.messageId ?: R.string.import_error
             } finally {
                 progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
@@ -529,7 +573,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun advance(replay: Boolean) {
-        commands?.trySend(replay)
+        if (commands?.trySend(replay)?.isSuccess == true) paused = false
     }
 
     fun play(route: Output, continuous: Boolean = false) {
@@ -560,14 +604,17 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 val original = samples
                 if (original == null) narrator = Narrator(app)
                 if (whole && original != null) {
+                    val window = playbackWindow(parts, duration)
+                    val endSample = if (window.end == duration) original.size else window.end * SAMPLES_PER_MS
                     withContext(Dispatchers.IO) {
-                        var start = 0
+                        var offset = 0
                         do {
-                            playPart(manager, route, original, start, original.size,
-                                moved = { playbackMs = it }, seeking = { seek.get() >= 0 }, paused = { paused })
-                            start = seek.getAndSet(-1) * SAMPLES_PER_MS
-                            if (start >= 0) playbackMs = start / SAMPLES_PER_MS
-                        } while (start >= 0)
+                            playPart(manager, route, original, (window.start + offset) * SAMPLES_PER_MS, endSample,
+                                moved = { playbackMs = (it - window.start).coerceIn(0,window.duration) },
+                                seeking = { seek.get() >= 0 }, paused = { paused })
+                            offset = seek.getAndSet(-1)
+                            if (offset >= 0) playbackMs = offset
+                        } while (offset >= 0)
                     }
                 } else playWithSteps(index, parts.lastIndex, steps, play = { position ->
                     index = position

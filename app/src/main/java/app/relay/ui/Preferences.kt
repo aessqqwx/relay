@@ -24,9 +24,9 @@ import kotlin.math.roundToInt
 
 private val groups = listOf(
     "Звук и связь" to listOf(
-        Triple(Page.Transmission,"Передача и кодеки",Icons.Default.Info),
-        Triple(Page.Profiles,"Пресеты и голос",Icons.Default.Star),
-        Triple(Page.Behavior,"Поведение сеанса",Icons.Default.Lock)),
+        Triple(Page.Transmission,"Микрофон и наушники",Icons.Default.Info),
+        Triple(Page.Profiles,"Режимы голоса",Icons.Default.Star),
+        Triple(Page.Behavior,"При обрыве связи",Icons.Default.Lock)),
     "Озвучка и интерфейс" to listOf(
         Triple(Page.Voice,"Озвучка и паузы",Icons.Default.PlayArrow),
         Triple(Page.Protection,"Управление",Icons.Default.Build),
@@ -39,11 +39,26 @@ private val groups = listOf(
         Triple(Page.Privacy,"Конфиденциальность",Icons.Default.Lock),
         Triple(Page.Advanced,"Расширенные",Icons.Default.MoreVert))
 )
-private val hints = mapOf(Page.Transmission to "Bluetooth, микрофон, буфер",Page.Profiles to "Шумоподавление, усиление",
-    Page.Behavior to "Отключение наушников и аудиофокус",Page.Voice to "Голос, скорость, черновики",Page.Protection to "Пульт, кнопки, вибрация и батарея",
+private val hints = mapOf(Page.Transmission to "Bluetooth, кодек, буфер",Page.Profiles to "Шумоподавление, усиление",
+    Page.Behavior to "Повторное подключение",Page.Voice to "Скорость, таймер, черновики",Page.Protection to "Пульт, кнопки, вибрация и батарея",
     Page.Appearance to "Цвет, текст, значок и снег",Page.Performance to "Анимации и 120 Гц",Page.Storage to "Записи и временные файлы",
     Page.Data to "Быстрые фразы, экспорт и импорт",Page.Permissions to "Доступ к устройствам и окнам", Page.Privacy to "Как Relay хранит информацию",
     Page.Advanced to "Диагностика, отчёт и печать")
+
+private val keywords = mapOf(
+    Page.Transmission to "передача гарнитура блютуз a2dp le audio",
+    Page.Profiles to "профиль пресеты шумно шёпот громкость тихо",
+    Page.Behavior to "восстановление отключение защита динамик сеанс",
+    Page.Voice to "голос синтез речи tts чтение диктор по строкам вручную",
+    Page.Protection to "мини-пульт в фоне батарея плитка шторка экран",
+    Page.Appearance to "шрифт масштаб размер палитра иконка градиент тема",
+    Page.Performance to "облегчённый плавность fps частота",
+    Page.Data to "резервная копия json сброс удалить",
+    Page.Permissions to "микрофон уведомления Bluetooth поверх других окон",
+    Page.Advanced to "технические данные принтер задержка"
+)
+
+private fun String.searchable() = lowercase().replace('ё','е')
 
 @Composable
 internal fun SettingsScreen(source:()->Unit, go:(Page)->Unit) {
@@ -51,11 +66,17 @@ internal fun SettingsScreen(source:()->Unit, go:(Page)->Unit) {
     val scroll = rememberScrollState()
     Collapsing("Настройки", { scroll.value.toFloat() }) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal=16.dp,vertical=6.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(search,{search=it},Modifier.fillMaxWidth(),singleLine=true,leadingIcon={Icon(Icons.Default.Search,null)},
-                placeholder={Text("Поиск в настройках")},shape=RoundedCornerShape(24.dp))
+            OutlinedTextField(search,{search=it.take(100)},Modifier.fillMaxWidth(),singleLine=true,
+                leadingIcon={Icon(Icons.Default.Search,null)},
+                trailingIcon=if (search.isEmpty()) null else { { IconButton(onClick={ search="" }) {
+                    Icon(Icons.Default.Close,"Очистить поиск")
+                } } },
+                placeholder={Text("Поиск в настройках", maxLines=1, overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)},
+                shape=RoundedCornerShape(24.dp))
             var found = false
             for ((group,entries) in groups) {
-                val rows = entries.filter { (group+" "+it.second+" "+hints[it.first]).contains(search.trim(),true) &&
+                val rows = entries.filter { (group+" "+it.second+" "+hints[it.first]+" "+keywords[it.first].orEmpty())
+                    .searchable().contains(search.trim().searchable()) &&
                     (BuildConfig.PRACTICE || it.first!=Page.Voice) }
                 if(rows.isEmpty()) continue
                 found = true
@@ -77,7 +98,7 @@ internal fun SettingsScreen(source:()->Unit, go:(Page)->Unit) {
             }
             if(!found) Detail("Ничего не найдено")
             Entry("Relay "+BuildConfig.VERSION_NAME,"Исходный код на GitHub",click=source)
-            Detail("Локальная голосовая связь и чтение по строкам. Без аккаунта и сервера Relay.")
+            Detail("Relay передаёт голос с телефона в Bluetooth-наушники. Для работы не нужен аккаунт.")
             Spacer(Modifier.height(20.dp))
         }
     }
@@ -141,23 +162,29 @@ internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, 
         Page.Voice -> {
             if(practice.busy) Detail("Сначала останови воспроизведение.")
             else {
+                Detail("Когда читать следующую строку", Accent)
                 Options(listOf("Вручную","Таймер","Голос"),if(practice.timer>0) 1 else if(practice.automatic) 2 else 0) {
-                    practice.setDelay(if(it==1) 4 else 0); auto(it==2)
+                    if (it == 2) auto(true) else {
+                        auto(false)
+                        practice.setDelay(if (it == 1) practice.timer.takeIf { seconds -> seconds > 0 } ?: 4 else 0)
+                    }
                 }
                 if(practice.timer>0) {
                     Detail("Пауза · ${practice.timer} с")
                     Slider(practice.timer.toFloat(),{practice.setDelay(it.roundToInt())},valueRange=1f..20f,steps=18)
-                } else if(practice.automatic) Detail("Микрофон слушает ответ только на открытом экране.")
+                    Detail("После этой паузы чтение продолжится даже с заблокированным экраном.")
+                } else if(practice.automatic) Detail("После ответа вслух. Держи телефон рядом и оставь экран открытым. Настройка действует до закрытия приложения.")
+                else Detail("После каждой строки нажимай «Дальше» или «Повторить». Микрофон не нужен.")
             }
             var speed by remember { mutableIntStateOf(prefs.getInt("speed",100)) }
-            Detail("Скорость чтения · $speed %")
+            Detail("Скорость синтеза речи · $speed %")
             Slider(speed.toFloat(),{ speed=it.roundToInt(); prefs.edit().putInt("speed",speed).apply() },valueRange=60f..160f,steps=19)
             Toggle(prefs,"systemVoice","Голос Android","Предпочитать выбранный системный голос, если установлен офлайн для языка текста.",true)
             Secondary("Синтез речи Android") {
                 runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }.onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
             }
-            Toggle(prefs,"draft","Сохранять черновик","Восстанавливать текст после закрытия. Аудио не сохраняется.",false) {
-                if(it) prefs.edit().putString("draftText",practice.text).apply() else prefs.edit().remove("draftText").apply()
+            Toggle(prefs,"draft","Сохранять черновик","Сохранять введённый текст до подготовки озвучки. Готовые материалы добавляй в библиотеку.",false) {
+                if(it) practice.saveDraft() else prefs.edit().remove("draftText").apply()
             }
         }
         Page.Appearance -> {
@@ -167,8 +194,8 @@ internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, 
             Setting("Снег","Частицы на фоне",look.snow) { update(look.copy(snow=it)) }
             Setting("Градиент и размытие","Мягкое свечение панелей",look.blur) { update(look.copy(blur=it)) }
             if(look.lite || !look.motion) Detail("Для движения снега включи анимации и отключи облегчённый режим.")
-            IconChoice()
-            Secondary("Сбросить оформление") { update(Appearance()); changeIcon(context,0) }
+            IconChoice {
+                update(look.copy(accent=AccentTone.Ember, snow=true, blur=true, scale=1f)) }
         }
         Page.Performance -> {
             Setting("До 120 Гц","Системный выбор доступной частоты",look.fast){ update(look.copy(fast=it)) }

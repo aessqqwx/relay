@@ -7,7 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
@@ -35,41 +35,64 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
     val slots = practice.openTitles
     val entries = practice.catalog
     val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-    val phrases=localPhrases()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("public",0) }
+    var editing by remember { mutableStateOf(false) }
+    var phraseText by remember { mutableStateOf(prefs.getString("phrases",defaultPhrases).orEmpty()) }
+    val phrases = remember(phraseText) { phraseText.lines().map(String::trim).filter(String::isNotEmpty) }
+    val oneColumn = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f ||
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350 ||
+        phrases.any { it.length > 12 }
+    if (editing) {
+        var input by remember { mutableStateOf(phraseText) }
+        AlertDialog(onDismissRequest={ editing=false }, title={ Text("Быстрые фразы") }, text={
+            Column {
+                Detail("Введи по одной фразе на строку. Нажатие на фразу озвучит её в наушниках.")
+                OutlinedTextField(input, { if(it.length <= 1000) input=it }, Modifier.fillMaxWidth(),
+                    minLines=3, maxLines=6, shape=RoundedCornerShape(16.dp),
+                    supportingText={ Text("${input.length} / 1000") })
+            }
+        }, confirmButton={
+            TextButton({ phraseText=input; prefs.edit().putString("phrases",input).apply(); editing=false }) { Text("Сохранить") }
+        }, dismissButton={ TextButton({editing=false}) { Text("Отмена") } })
+    }
     Collapsing("Библиотека",{ if(scroll.firstVisibleItemIndex>0) 1000f else scroll.firstVisibleItemScrollOffset.toFloat() }) {
     LazyColumn(Modifier.fillMaxSize(),state=scroll, contentPadding = PaddingValues(18.dp, 12.dp, 18.dp, 30.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Добавить материал", Modifier.weight(1f),color=Accent)
-                FilledIconButton({
-                    if (practice.draft) open()
-                    else if (practice.count >= 3) warning = "Закрой один из трёх открытых файлов."
-                    else { practice.add(); open() }
-                }, enabled = ready) { Icon(Icons.Default.Add, "Добавить материал") }
+            Primary(if (practice.draft) "Продолжить черновик" else "Добавить материал", ready) {
+                if (practice.draft) open()
+                else if (practice.count >= 3) warning = "Закрой один из трёх открытых файлов."
+                else { practice.add(); open() }
             }
         }
         item {
             Glass(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Быстрые фразы", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    if (selected == null) {
-                        TextButton(onClick = choose) { Text("Выбрать наушники") }
+                    Row(verticalAlignment=Alignment.CenterVertically) {
+                        Text("Быстрые фразы", Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        IconButton({editing=true}, enabled=ready) { Icon(Icons.Default.Edit,"Изменить быстрые фразы", tint=Accent) }
+                    }
+                    if (phrases.isEmpty()) {
+                        Detail("Нажми на карандаш и впиши фразы, которые хочешь озвучивать.")
+                    } else if (selected == null) {
+                        Detail("Выбери наушники, чтобы озвучивать фразы одним нажатием.")
+                        Secondary("Выбрать наушники", click=choose)
                     } else {
+                        Detail("Нажми на фразу, чтобы её услышать.")
                         Text(selected.name, color = Accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val saying = practice.phrase
                     if (saying != null) {
                         Secondary("Прервать · $saying") { practice.stop() }
                     } else {
-                        if(phrases.isEmpty()) Detail("Добавь фразы в настройках «Ваши данные».")
-                        for (row in phrases.chunked(2)) {
+                        for (row in phrases.chunked(if (oneColumn) 1 else 2)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for (value in row) {
                                     TextButton(
                                         onClick = { selected?.let { practice.say(it, value) } },
                                         enabled = selected != null && !practice.busy,
-                                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                         colors = ButtonDefaults.textButtonColors(containerColor = Plate,
                                             contentColor = Paper, disabledContentColor = Faint, disabledContainerColor = Plate),
                                         shape = RoundedCornerShape(14.dp),
@@ -77,7 +100,7 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
                                     ) {
                                         Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(value, fontSize = 13.sp)
+                                        Text(value, fontSize = 13.sp, maxLines=2, overflow=TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -87,11 +110,8 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
                 }
             }
         }
-        if (practice.draft || slots.isNotEmpty()) item {
+        if (slots.isNotEmpty()) item {
             Text("Открыто сейчас", fontWeight = FontWeight.Bold)
-            if (practice.draft) {
-                TextButton(open) { Text("Завершить черновик") }
-            }
             slots.forEachIndexed { index, title ->
                 Row(Modifier.fillMaxWidth().clickable(enabled = ready) {
                     if (practice.draft) warning = "Сначала заверши черновик в разделе «По строкам»."
@@ -133,7 +153,9 @@ internal fun LibraryScreen(practice: Practice, selected: Output?, open: () -> Un
                 }
             }
         }
-        item { Detail("Записи диктофона доступны только в текущем сеансе. Для аудиофайлов сохраняется ссылка на оригинал.") }
+        if (entries.orEmpty().any { it.source != null }) item {
+            Detail("Для аудио Relay хранит ссылку на файл. Оставь оригинал на месте.")
+        }
     }
     }
     warning?.let {
