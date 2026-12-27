@@ -24,8 +24,8 @@ import kotlin.math.roundToInt
 
 private val groups = listOf(
     "Звук и связь" to listOf(
-        Triple(Page.Transmission,"Передача и кодеки",Icons.Default.Info),
-        Triple(Page.Profiles,"Пресеты и голос",Icons.Default.Star),
+        Triple(Page.Transmission,"Микрофон и наушники",Icons.Default.Info),
+        Triple(Page.Profiles,"Режимы голоса",Icons.Default.Star),
         Triple(Page.Behavior,"Поведение сеанса",Icons.Default.Lock)),
     "Озвучка и интерфейс" to listOf(
         Triple(Page.Voice,"Озвучка и паузы",Icons.Default.PlayArrow),
@@ -39,10 +39,10 @@ private val groups = listOf(
         Triple(Page.Privacy,"Конфиденциальность",Icons.Default.Lock),
         Triple(Page.Advanced,"Расширенные",Icons.Default.MoreVert))
 )
-private val hints = mapOf(Page.Transmission to "Bluetooth, микрофон, буфер",Page.Profiles to "Шумоподавление, усиление",
-    Page.Behavior to "Отключение наушников и аудиофокус",Page.Voice to "Голос, скорость, черновики",Page.Protection to "Пульт, кнопки, вибрация и батарея",
+private val hints = mapOf(Page.Transmission to "Bluetooth и задержка звука",Page.Profiles to "Шумоподавление, усиление",
+    Page.Behavior to "Если наушники отключатся",Page.Voice to "Голос, скорость, черновики",Page.Protection to "Пульт, кнопки, вибрация и батарея",
     Page.Appearance to "Цвет, текст, значок и снег",Page.Performance to "Анимации и 120 Гц",Page.Storage to "Записи и временные файлы",
-    Page.Data to "Быстрые фразы, экспорт и импорт",Page.Permissions to "Доступ к устройствам и окнам", Page.Privacy to "Как Relay хранит информацию",
+    Page.Data to "Экспорт и импорт настроек",Page.Permissions to "Доступ к устройствам и окнам", Page.Privacy to "Как Relay хранит информацию",
     Page.Advanced to "Диагностика, отчёт и печать")
 
 @Composable
@@ -97,7 +97,7 @@ internal fun Collapsing(title:String, offset:()->Float, content:@Composable Colu
 
 @Composable
 internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, practice:Practice, auto:(Boolean)->Unit,
-    output:Output?, mode:Int, setMode:(Int)->Unit, session:SessionState, go:(Page)->Unit) = Body {
+    output:Output?, mode:Int, setMode:(Int)->Unit, session:SessionState, exportTexts: (() -> Unit)?, go:(Page)->Unit) = Body {
     val context=LocalContext.current
     val prefs=remember { context.getSharedPreferences("public",0) }
     val selected=session.route ?: output
@@ -105,38 +105,44 @@ internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, 
     Text(groups.flatMap { it.second }.first { it.first==page }.second,fontWeight=FontWeight.ExtraBold,fontSize=24.sp,lineHeight=29.sp)
     when(page) {
         Page.Transmission -> {
-            Detail("Источник",Accent)
-            Text("Встроенный микрофон · моно · 48 кГц PCM")
-            Detail("Медиавыход",Accent)
-            Text(selected?.let { it.name + if(it.a2dp) " · A2DP" else " · LE Audio" } ?: "Наушники не выбраны")
-            Detail("Кодек согласуют Android и наушники. Частота PCM относится к обработке внутри Relay. Профиль звонков SCO отключён.")
+            Detail("Микрофон телефона", Accent)
+            Text(if (look.technical) "Встроенный микрофон · моно · 48 кГц PCM" else "Говори рядом с телефоном.")
+            Detail("Наушники", Accent)
+            Text(selected?.let { if (look.technical) it.name + " · " + profile(it) else it.name }
+                ?: "Наушники не выбраны")
+            if (look.technical) Detail("Кодек выбирают Android и наушники. Частота PCM относится к обработке внутри Relay. Профиль звонков SCO отключён.")
             var buffer by remember { mutableIntStateOf(prefs.getInt("buffer",1)) }
-            Detail("Буфер передачи",Accent)
+            Detail(if (look.technical) "Буфер передачи" else "Запас для плавной передачи", Accent)
             Options(listOf("20 мс","40 мс","80 мс"),buffer) { buffer=it; prefs.edit().putInt("buffer",it).apply() }
-            Detail("Меньше — быстрее, больше — устойчивее. Со следующего запуска связи. Android может увеличить минимум.")
+            Detail("Если звук прерывается, увеличь запас. Задержка немного вырастет. Изменение вступит в силу при следующем запуске связи.")
         }
         Page.Profiles -> {
-            val modes=listOf(0,1,3)
-            Options(listOf("Обычный","Шумно","Шёпот"),modes.indexOf(mode)) { setMode(modes[it]) }
-            Detail(when(mode){1->"Срез гула и подавление шума RNNoise";3->"Усиление тихой речи до +6 дБ и выделение согласных";else->"Исходный голос с ограничением пиков"})
+            VoiceModes(mode, setMode, look.technical)
             var level by remember(mode) { mutableIntStateOf(prefs.getInt("gain$mode",100)) }
-            Detail("Выходной уровень профиля · $level %")
+            Detail("Громкость голоса · $level %")
             Slider(level.toFloat(),{level=it.roundToInt(); prefs.edit().putInt("gain$mode",level).apply()},valueRange=25f..100f)
             if(mode!=0) {
                 var db by remember(mode){ mutableIntStateOf(prefs.getInt("threshold$mode",-18)) }
-                Detail("Порог компрессора · $db дБFS")
-                Slider(db.toFloat(),{db=it.roundToInt(); prefs.edit().putInt("threshold$mode",db).apply()},valueRange=-30f..-12f,steps=17)
+                Detail(if (look.technical) "Порог компрессора · $db дБFS"
+                    else "Сглаживание громких звуков · ${(-12 - db) * 100 / 18} %")
+                val direction = if (look.technical) 1 else -1
+                Slider((db * direction).toFloat(), {
+                    db = it.roundToInt() * direction
+                    prefs.edit().putInt("threshold$mode", db).apply()
+                }, valueRange = if (look.technical) -30f..-12f else 12f..30f, steps = 17)
             }
             if(mode==1) {
                 var cut by remember { mutableIntStateOf(prefs.getInt("reduction",0)) }
-                Detail("Дополнительное подавление фона · $cut дБ")
+                Detail(if (look.technical) "Дополнительное подавление фона · $cut дБ"
+                    else "Приглушение фона · ${cut * 100 / 12} %")
                 Slider(cut.toFloat(),{cut=it.roundToInt();prefs.edit().putInt("reduction",cut).apply()},valueRange=0f..12f,steps=11)
             }
-            Detail("Применяется при следующем запуске. Защитный лимитер всегда включён.")
+            Detail("Изменения громкости и обработки вступят в силу при следующем запуске связи.")
+            if (look.technical) Detail("Защитный лимитер всегда включён.")
         }
         Page.Behavior -> {
             Toggle(prefs,"recover","Ждать повторного подключения","До 30 секунд для той же гарнитуры. Если выключить, сеанс завершится при отключении.",true)
-            Detail("При потере выхода Relay останавливает передачу и очищает очередь. Переключение на динамик запрещено. Потеря аудиофокуса завершает сеанс.")
+            Detail("Если наушники отключатся, Relay прервёт передачу. Звук не перейдёт на динамик. Если другое приложение займёт звук, сеанс завершится.")
         }
         Page.Voice -> {
             if(practice.busy) Detail("Сначала останови воспроизведение.")
@@ -178,15 +184,15 @@ internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, 
         Page.Advanced -> {
             Setting("Технические данные","Профиль, номер выхода и время обработки",look.technical){ update(look.copy(technical=it)) }
             Toggle(prefs,"mono","Чёрно-белая печать","Запрашивать в системном диалоге",false)
-            Secondary("Задержка",free){ go(Page.Latency) }
-            Secondary("Диагностика звука"){ go(Page.Utilities) }
+            Secondary("Измерить задержку",free){ go(Page.Latency) }
+            Secondary("Проверить звук"){ go(Page.Utilities) }
             val report="Relay "+BuildConfig.VERSION_NAME+" · Android "+android.os.Build.VERSION.RELEASE+"\n"+session.phase+
                 " · mode "+mode+" · error "+session.error+"\n"+(session.meter?.toString() ?: "Нет активных измерений")
             Detail("Снимок диагностики без имён и адресов")
-            Text(report,fontSize=13.sp)
+            if (look.technical) Text(report,fontSize=13.sp)
             Secondary("Поделиться отчётом"){ context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report),null)) }
         }
-        Page.Storage,Page.Data -> DataTools(page,practice,free,look,update)
+        Page.Storage,Page.Data -> DataTools(page,practice,free,look,update,exportTexts)
         else -> Unit
     }
 }

@@ -76,4 +76,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    // Android SDK stubs do not implement org.json in JVM tests. Apache-2.0, test classpath only.
+    testImplementation("com.vaadin.external.google:android-json:0.0.20131108.vaadin1")
 }

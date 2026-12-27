@@ -13,13 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import app.relay.LocalDocument
 import app.relay.practice.*
 import kotlinx.coroutines.*
-import org.json.*
-import java.util.UUID
-
-private const val defaults="Повтори\nМедленнее\nПропусти\nСтоп"
-@Composable
-internal fun localPhrases():List<String> = LocalContext.current.getSharedPreferences("public",0)
-    .getString("phrases",defaults).orEmpty().lines().filter { it.isNotBlank() }
+import androidx.compose.ui.res.stringResource
+import app.relay.R
 
 internal fun changeIcon(ctx:Context,index:Int) {
     val pm=ctx.packageManager
@@ -38,65 +33,16 @@ internal fun IconChoice() {
     Options(listOf("Relay","Моно","Янтарь"),index) { changeIcon(ctx,it);index=it }
 }
 
-private fun backup(ctx:Context, look:Appearance):String {
-    val prefs=ctx.getSharedPreferences("public",0)
-    val library=Library(ctx)
-    val texts=JSONArray()
-    library.list().forEach { item ->
-        val lines=library.read(item).filter { it.text.isNotBlank() }
-        if(lines.isNotEmpty()) texts.put(JSONObject().put("name",item.name).put("text",lines.joinToString("\n"){it.text}))
-    }
-    val options=JSONObject()
-    for(key in keys) prefs.all[key]?.let { options.put(key,it) }
-    return JSONObject().put("relay",1).put("texts",texts).put("options",options)
-        .put("phrases",prefs.getString("phrases",defaults)).put("accent",look.accent.name)
-        .put("motion",look.motion).put("snow",look.snow).put("fast",look.fast).put("scale",look.scale)
-        .put("lite",look.lite).put("blur",look.blur).put("technical",look.technical).toString()
-}
-private val keys=listOf("threshold1","threshold3","reduction","gain0","gain1","gain3","buffer","speed","mono","recover","systemVoice")
-private fun restore(ctx:Context,bytes:ByteArray):Appearance {
-    require(bytes.size<=4_000_000)
-    val obj=JSONObject(bytes.toString(Charsets.UTF_8))
-    require(obj.getInt("relay")==1)
-    val list=obj.getJSONArray("texts")
-    val phrases=obj.getString("phrases")
-    require(phrases.length<=1000 && list.length()<=300)
-    val look=Appearance(AccentTone.valueOf(obj.getString("accent")),obj.getBoolean("snow"),obj.getBoolean("motion"),
-        obj.getBoolean("blur"),obj.getBoolean("fast"),obj.getDouble("scale").toFloat().coerceIn(.9f,1.2f),
-        obj.getBoolean("lite"),obj.getBoolean("technical"))
-    val editor=ctx.getSharedPreferences("public",0).edit().putString("phrases",phrases)
-    val options=obj.getJSONObject("options")
-    for(key in keys) if(options.has(key)) {
-        val range=when(key) { "threshold1","threshold3"-> -30..-12; "reduction"->0..12; "buffer"->0..2; "speed"->60..160; "mono","recover","systemVoice"->null;else->25..100 }
-        if(range==null) editor.putBoolean(key,options.getBoolean(key))
-        else editor.putInt(key,options.getInt(key).coerceIn(range))
-    }
-    val docs=List(list.length()) { i ->
-        val doc=list.getJSONObject(i)
-        val name=doc.getString("name")
-        val text=doc.getString("text")
-        require(name.isNotBlank() && name.length<=100 && text.isNotBlank() && text.length<=MAX_TEXT)
-        name to text
-    }
-    val library=Library(ctx)
-    for ((name,text) in docs) {
-        val lines=userLines(text)
-        library.save(LibraryItem(UUID.randomUUID().toString(),name,null,0,lines.size,0),lines)
-    }
-    editor.apply()
-    return look
-}
-
 @Composable
-internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLook:(Appearance)->Unit) {
+internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLook:(Appearance)->Unit,
+                       exportTexts: (() -> Unit)?) {
     val ctx=LocalContext.current
     val prefs=remember {ctx.getSharedPreferences("public",0)}
     val scope=rememberCoroutineScope()
     var status by remember {mutableStateOf("")}
     var confirm by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
-    val ready=free && !working && !p.libraryWorking
-    var phrases by remember {mutableStateOf(prefs.getString("phrases",defaults).orEmpty())}
+    val ready=free && !working
     var size by remember { mutableLongStateOf(0L) }
     var rev by remember { mutableIntStateOf(0) }
     LaunchedEffect(rev) {
@@ -108,22 +54,30 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
         scope.launch {
             try {
                 val restored=withContext(Dispatchers.IO) {
-                    if(reading) restore(ctx,checkNotNull(ctx.contentResolver.openInputStream(uri)).use {input -> val bytes=ByteArray(4_000_001); var n=0; while(n<bytes.size){val k=input.read(bytes,n,bytes.size-n); if(k<0)break;require(k>0);n+=k};bytes.copyOf(n)})
+                    if (reading) checkNotNull(ctx.contentResolver.openInputStream(uri)).use(::readSettings)
                     else {
-                        val bytes=backup(ctx,look).toByteArray()
-                        require(bytes.size<=4_000_000)
-                        checkNotNull(ctx.contentResolver.openOutputStream(uri,"wt")).use { it.write(bytes) }
+                        val bytes = encodeSettings(look, prefs.all)
+                        checkNotNull(ctx.contentResolver.openOutputStream(uri, "wt")).use { it.write(bytes) }
                         null
                     }
                 }
-                if(restored!=null) {
-                    applyLook(restored)
-                    p.reloadLibrary()
-                    phrases=prefs.getString("phrases",defaults).orEmpty()
+                if (restored != null) {
+                    val editor = prefs.edit()
+                    restored.values.forEach { (key, value) ->
+                        when (value) {
+                            is Boolean -> editor.putBoolean(key, value)
+                            is Int -> editor.putInt(key, value)
+                        }
+                    }
+                    editor.apply()
+                    applyLook(restored.look)
                 }
-                status=if(reading) "Импорт завершён" else "Копия сохранена"
-            } catch(_:Exception) { status="Проверь формат, размер файла и доступ к нему." }
-            finally {working=false}
+                status = if (reading) "Настройки восстановлены" else "Настройки сохранены"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                status = "Проверь формат, размер файла и доступ к нему."
+            } finally { working = false }
         }
     }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { transfer(it,false) }
@@ -143,10 +97,12 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
         Secondary("Очистить кеш аудио",ready) {scope.launch { withContext(Dispatchers.IO){Narrator.cleanCache(ctx)};rev++;status="Кеш проверен" }}
         Secondary("Удалить текст черновика",ready) {prefs.edit().remove("draftText").apply();if(p.draft)p.editText("");status="Текст удалён"}
     } else {
-        Detail("Быстрые фразы · по одной на строку")
-        OutlinedTextField(phrases,{phrases=it.take(1000)},Modifier.fillMaxWidth(),minLines=3,maxLines=6)
-        Secondary("Сохранить фразы",ready){ prefs.edit().putString("phrases",phrases).apply();status="Фразы сохранены" }
-        Detail("JSON · оформление, параметры звука, фразы и тексты. Без аудио и адресов устройств. Импорт добавляет тексты и заменяет эти настройки. До 4 МБ.")
+        if (exportTexts != null) {
+            Detail(stringResource(R.string.text_export_hint))
+            Secondary(stringResource(R.string.text_export), ready, exportTexts)
+            HorizontalDivider(color = Line)
+        }
+        Detail("В JSON сохраняются оформление и настройки звука и печати. При импорте из старой копии тексты и фразы пропускаются. До 4 МБ.")
         Secondary("Экспорт JSON",ready){export.launch("Relay.json")}
         Secondary("Импорт JSON",ready){importFile.launch(arrayOf("application/json","text/plain"))}
         Secondary("Удалить данные Relay",ready){confirm=true}
@@ -155,7 +111,7 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
     if(working) LinearProgressIndicator()
     if(status.isNotEmpty()) Detail(status,Accent)
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Подтверди удаление")},
-        text={Text(if(page==Page.Storage) "Все временные записи диктофона будут потеряны." else "Android очистит настройки, библиотеку и все локальные данные приложения. Исходные файлы останутся.")},
+        text={Text(if(page==Page.Storage) "Все временные записи диктофона будут потеряны." else "Android удалит настройки и все локальные данные Relay, включая старые тексты. Исходные файлы останутся.")},
         confirmButton={TextButton({
             confirm=false
             if(page==Page.Storage) p.clearRecordings() else {

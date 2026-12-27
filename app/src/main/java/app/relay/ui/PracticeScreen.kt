@@ -85,10 +85,6 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
         EditDialog(practice, edit) { edit = -1 }
     }
     when {
-        practice.phrase != null -> Body {
-            Title("Быстрая фраза")
-            Secondary("Остановить") { practice.stop() }
-        }
         practice.recording -> Body {
             Title("Идёт запись")
             Glass(Modifier.fillMaxWidth()) {
@@ -161,7 +157,6 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                 Text("К открытым файлам (${practice.count})")
             }
             if (practice.message != 0) Detail(label(practice.message), Coral)
-            practice.notice?.let { Detail(it) }
             Glass(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Detail(if (practice.hasAudio) "01   /   Файл готов" else "01   /   Аудио", Accent)
@@ -238,7 +233,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
                         IconButton({ remove = true }) { Icon(Icons.Default.Delete, "Закрыть файл") }
                     }
                     Glass(Modifier.fillMaxWidth()) { FileStrip(practice) }
-                    LibrarySave(practice)
+                    if (practice.inMemoryRecording) Detail("Запись хранится в памяти до закрытия файла или приложения.")
                     if (!practice.hasAudio) Secondary("Расставить паузы") { lines = true }
                     if (practice.count == 3) {
                         Detail("Открыты три файла. Закрой один, чтобы добавить новый.")

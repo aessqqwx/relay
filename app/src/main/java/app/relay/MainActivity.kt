@@ -119,15 +119,11 @@ class MainActivity : ComponentActivity() {
         checkAccess()
         screen = when {
             RelayService.controller.current.active -> Page.Home
-            savedInstanceState != null -> Page.entries.find { it.name == savedInstanceState.getString("page") } ?: Page.Home
+            savedInstanceState != null -> restorePage(savedInstanceState.getString("page"))
             !lookPrefs.getBoolean("onboarded",false) -> Page.Welcome
             else -> Page.Home
         }
-        returnTo = Page.valueOf(savedInstanceState?.getString("return") ?: "Home")
-        if (!BuildConfig.PRACTICE) {
-            if (screen == Page.Practice || screen == Page.Library) screen = Page.Home
-            if (returnTo == Page.Practice || returnTo == Page.Library) returnTo = Page.Home
-        }
+        returnTo = restorePage(savedInstanceState?.getString("return"))
         test = RelayService.controller.current.active && savedInstanceState?.getBoolean("test") == true
         practicePermission = savedInstanceState?.getBoolean("practicePermission") == true
         if (BuildConfig.PRACTICE) scope.launch(Dispatchers.IO) {
@@ -146,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 systemSettings = ::applicationSettings,
                 source = { open(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/aessqqwx/relay"))) },
                 page = screen, navigate = ::navigate, step = missing, denied = denied,
-                practiceAccess = returnTo == Page.Practice || returnTo == Page.Library,
+                practiceAccess = returnTo == Page.Practice,
                 request = ::ask, settings = ::appSettings,
                 devices = devices, selectedAddress = selectedAddress,
                 selected = output, pick = ::choose,
@@ -301,7 +297,7 @@ class MainActivity : ComponentActivity() {
             lookPrefs.edit().putBoolean("onboarded",true).apply()
             returnTo = Page.Home
         }
-        if ((to == Page.Practice || to == Page.Library) && RelayService.controller.current.active) return
+        if (to == Page.Practice && (!BuildConfig.PRACTICE || RelayService.controller.current.active)) return
         if (screen == Page.Practice && to != screen) practice.leaveScreen()
         if (to == Page.Devices || to == Page.Access) {
             if (screen in tabs || screen == Page.Permissions) returnTo = screen
@@ -328,7 +324,7 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (screen == Page.Access) {
-            if ((returnTo == Page.Practice || returnTo == Page.Library) && allowed(Manifest.permission.BLUETOOTH_CONNECT)) screen = Page.Devices
+            if (returnTo == Page.Practice && allowed(Manifest.permission.BLUETOOTH_CONNECT)) screen = Page.Devices
             else if (missing == null) screen = if (output != null) returnTo else Page.Devices
         } else if (screen == Page.Devices && missing == PermissionStep.Bluetooth) {
             screen = Page.Access

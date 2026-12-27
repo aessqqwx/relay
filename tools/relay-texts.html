@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Relay · Тексты из копии 1.6</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #f5ede0; background: #100e0d; font: 16px/1.5 system-ui, sans-serif }
+  main { width: min(100%, 32rem); margin: 8vh auto; padding: 1.5rem }
+  header { display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 850 }
+  h1 { margin: 2rem 0 1rem; line-height: 1.1; letter-spacing: -.03em }
+  p { color: #d3c7b9 }
+  label, a { display: block; padding: .85rem; border-radius: 2rem; text-align: center;
+    font-weight: 700; cursor: pointer; color: #100e0d; background: #ffb36b; text-decoration: none }
+  label { margin-top: 1.75rem; background: #302924; color: #fff3e5 }
+  input { position: absolute; width: 1px; height: 1px; opacity: 0 }
+  input:focus-visible + label, a:focus-visible { outline: 2px solid #fff; outline-offset: 3px }
+  output { display: block; margin: 1rem 0; text-align: center }
+  footer { margin-top: 2rem; font-size: .88rem; color: #b7aca0 }
+  [hidden] { display: none }
+</style>
+<main>
+  <header>
+    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4" stroke="#ffb36b" stroke-width="2.6" stroke-linecap="round"/>
+    </svg>
+    Relay
+  </header>
+  <h1>Тексты из старой копии</h1>
+  <p>В Relay 1.6 открой «Настройки → Ваши данные → Экспорт JSON». Выбери полученный файл здесь и сохрани тексты с названиями в один TXT.</p>
+  <input id="file" type="file" accept=".json,application/json,text/plain">
+  <label for="file">Выбрать JSON</label>
+  <output id="message" role="status"></output>
+  <a id="download" download="Relay-texts.txt" hidden>Сохранить TXT</a>
+  <footer>Файл обрабатывается в этом окне без отправки в сеть. Проверь сохранённый TXT до удаления старого приложения. Оставь исходный JSON для переноса настроек.</footer>
+</main>
+<script>
+  const picker = document.getElementById('file')
+  const message = document.getElementById('message')
+  const download = document.getElementById('download')
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0]
+    download.hidden = true
+    if (download.href) URL.revokeObjectURL(download.href)
+    if (!file) return
+    picker.disabled = true
+    try {
+      if (file.size > 4000000) throw new Error()
+      const copy = JSON.parse(await file.text())
+      if (copy.relay !== 1 || !Array.isArray(copy.texts)) throw new Error()
+      const docs = copy.texts.filter(item => typeof item?.name === 'string' &&
+        typeof item.text === 'string' && item.text.trim())
+      if (!docs.length) {
+        message.textContent = 'В этой копии нет доступных текстов.'
+        return
+      }
+      const text = docs.map(item => item.name + '\n\n' + item.text).join('\n\n———\n\n')
+      download.href = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'}))
+      download.hidden = false
+      message.textContent = 'Текстов для выгрузки — ' + docs.length + ' из ' + copy.texts.length + '.'
+    } catch {
+      message.textContent = 'Выбери копию Relay 1.6 с текстами в формате JSON до 4 МБ.'
+    } finally {
+      picker.disabled = false
+      picker.value = ''
+    }
+  })
+</script>
+</html>

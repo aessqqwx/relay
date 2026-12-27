@@ -1,8 +1,6 @@
 package app.relay.ui
 
-import android.content.Intent
 import android.print.PrintManager
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,7 +20,7 @@ import app.relay.printing.TextDocument
 @Composable
 internal fun QuickActions(chat: () -> Unit, currentText: () -> String) {
     var show by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ActionButton(R.drawable.chat_bubble, "ChatGPT", chat)
         ActionButton(R.drawable.printer, stringResource(R.string.printer)) { show = true }
     }
@@ -73,7 +71,7 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
                 OutlinedTextField(
                     value = draft, onValueChange = { draft = it },
                     label = { Text("Текст для печати") },
-                    placeholder = { Text("Вставь текст или открой материал во вкладке «По строкам»") },
+                    placeholder = { Text("Вставь текст или открой материал в плеере") },
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
                     minLines = 4, maxLines = 7, isError = draft.length > MAX_TEXT,
                 )

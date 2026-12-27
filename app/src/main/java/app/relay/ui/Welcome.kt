@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.relay.BuildConfig
 import app.relay.R
 
 @Composable
@@ -33,7 +34,8 @@ internal fun Welcome(bt:Boolean, mic:Boolean, notifications:Boolean, finish:(Boo
                         Text(" Relay",fontSize=50.sp,lineHeight=60.sp,letterSpacing=(-2).sp,fontWeight=FontWeight.Black)
                     }
                     Spacer(Modifier.height(18.dp))
-                    Text("Голос в наушниках, чтение по строкам и личная библиотека.",textAlign=TextAlign.Center,color=Faint)
+                    Text(if (BuildConfig.PRACTICE) "Передавай голос в наушники и слушай текст по строкам."
+                        else "Передавай голос с телефона в наушники.", textAlign = TextAlign.Center, color = Faint)
                 } else {
                     Title("Разрешения")
                     for ((name, hint, ready) in listOf(Triple("Bluetooth","Выбор наушников",bt),

@@ -16,7 +16,7 @@ import app.relay.session.RelayService
 import kotlinx.coroutines.*
 
 @Composable
-internal fun LatencyScreen(route: Output?, allowed: Boolean, permissions: () -> Unit) = Body {
+internal fun LatencyScreen(route: Output?, allowed: Boolean, technical: Boolean, permissions: () -> Unit) = Body {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -31,10 +31,11 @@ internal fun LatencyScreen(route: Output?, allowed: Boolean, permissions: () -> 
         onDispose { lifecycle.removeObserver(observer); measurement?.cancel() }
     }
     Title("Задержка")
-    Detail("Оценка полного пути от отправки сигнала в наушник до его возврата через микрофон телефона. Включает буферы Android.")
+    Detail(if (technical) "Замер акустической петли включает буферы Android."
+        else "Измерим, за сколько звук дойдёт до наушника и вернётся в микрофон телефона.")
     Glass(Modifier.fillMaxWidth()) {
         androidx.compose.foundation.layout.Column {
-            Text(route?.name ?: "Нет гарнитуры", color = Accent)
+            Text(route?.name ?: "Наушники не выбраны", color = Accent)
             Text(result?.let { "≈ $it мс" } ?: "—", fontSize = 34.sp, lineHeight = 46.sp)
             if (info.isNotEmpty()) Detail(info)
         }
@@ -53,11 +54,11 @@ internal fun LatencyScreen(route: Output?, allowed: Boolean, permissions: () -> 
                 if (!acquired) { info = "Сначала останови воспроизведение"; return@launch }
                 info = "Измеряем…"
                 result = loopback(context.getSystemService(AudioManager::class.java),route)
-                info = if (result == null) "Сигнал не распознан. Поднеси наушник ближе и повтори." else "Один замер · акустическая петля"
+                info = if (result == null) "Сигнал не распознан. Поднеси наушник ближе и повтори." else "Замер завершён"
             } catch (e: CancellationException) {
                 info = "Измерение прервано"
                 throw e
-            } catch (_: Exception) { info = "Проверь гарнитуру и доступ к микрофону" }
+            } catch (_: Exception) { info = "Проверь наушники и доступ к микрофону" }
             finally {
                 if (acquired) controller.releasePractice()
                 measurement = null

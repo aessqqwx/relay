@@ -27,20 +27,14 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     fun saveDraft() {
         if (settings.getBoolean("draft",false)) settings.edit().putString("draftText", if(parts.isEmpty()) text else "").apply()
     }
-    val recordingBytes get() = saved.filter { it.uri==null }.sumOf { it.pcm?.size ?: 0 } * 2 +
+    val recordingBytes get() = saved.filter { it.recording }.sumOf { it.pcm?.size ?: 0 } * 2 +
         if(inMemoryRecording) (samples?.size ?: 0)*2 else 0
     fun clearRecordings() {
-        if(busy || libraryWorking) return
-        val before = saved.take(slot).count { it.pcm!=null && it.uri==null }
-        saved.removeAll { it.pcm!=null && it.uri==null }
+        if (busy) return
+        val before = saved.take(slot).count { it.recording }
+        saved.removeAll { it.recording }
         slot=(slot-before).coerceAtLeast(0)
         if(inMemoryRecording) remove()
-    }
-    fun clearDocuments() {
-        if(busy || libraryWorking) return
-        saved.clear()
-        reset()
-        catalog=null
     }
     var parts by mutableStateOf(emptyList<Fragment>())
         private set
@@ -104,7 +98,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     }
     fun finishCapture() { recorded = true }
     fun record() {
-        if (busy || libraryWorking || draft || parts.isNotEmpty() || !RelayService.controller.reservePractice()) return
+        if (busy || draft || parts.isNotEmpty() || !RelayService.controller.reservePractice()) return
         reset()
         recording = true
         recorded = false
@@ -137,9 +131,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         if (recording) finishCapture() else if (!preparing && !background) stop()
     }
 
-    // A grant is retained only after the user explicitly saves an imported file.
-    private val library = Library(app)
-    private var documentGeneration = 0L
     internal var originalText by mutableStateOf<String?>(null)
         private set
 
@@ -169,23 +160,11 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var source by mutableStateOf<Uri?>(null)
-    internal var libraryId by mutableStateOf<String?>(null)
-        private set
-    internal val inMemoryRecording get() = hasAudio && source == null
+    private var importedAudio by mutableStateOf(false)
+    internal val inMemoryRecording get() = hasAudio && !importedAudio
     internal val draft get() = parts.isEmpty() && (hasAudio || text.isNotEmpty())
-    internal val openTitles get() = saved.map { it.name }.toMutableList().apply {
-        if (parts.isNotEmpty()) add(slot, name)
-    }
-    internal var catalog by mutableStateOf<List<LibraryItem>?>(null)
-        private set
-    internal var libraryWorking by mutableStateOf(false)
-        private set
-    internal var notice by mutableStateOf<String?>(null)
-        private set
-
     fun receiveSharedText(value: String): Boolean {
-        if (busy || libraryWorking || draft || count >= 3 || value.isBlank() ||
+        if (busy || draft || count >= 3 || value.isBlank() ||
             value.length > MAX_TEXT || '\u0000' in value) return false
         add()
         editText(value)
@@ -193,137 +172,10 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    private fun updateLibrary(block: suspend () -> Unit) {
-        if (libraryWorking) return
-        libraryWorking = true
-        notice = null
-        viewModelScope.launch {
-            try {
-                block()
-                catalog = withContext(Dispatchers.IO) { library.list() }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: SecurityException) {
-                notice = "Не удалось сохранить доступ к аудио. Выбери файл из памяти телефона."
-            } catch (_: Exception) {
-                notice = "Не удалось обновить библиотеку. Проверь доступ к файлу и свободное место."
-            } finally {
-                libraryWorking = false
-            }
-        }
-    }
-
-    internal fun reloadLibrary() { catalog=null; loadCatalog() }
-    internal fun loadCatalog() {
-        if (catalog == null) updateLibrary {}
-    }
-
-    internal fun saveToLibrary(title: String) {
-        if (busy || parts.isEmpty() || inMemoryRecording || title.isBlank()) return
-        val lines = parts
-        val generation = documentGeneration
-        val item = LibraryItem(libraryId ?: java.util.UUID.randomUUID().toString(),
-            title.trim().take(100), source?.toString(), duration, lines.size, index)
-        updateLibrary {
-            withContext(Dispatchers.IO) { library.save(item, lines) }
-            if (documentGeneration == generation) {
-                libraryId = item.id
-                name = item.name
-                notice = if (parts === lines) "Сохранено в библиотеке" else "Есть несохранённые изменения"
-            }
-        }
-    }
-
-    internal fun deleteFromLibrary(item: LibraryItem) {
-        if (busy) return
-        updateLibrary {
-            withContext(Dispatchers.IO) { library.remove(item) }
-            if (libraryId == item.id) libraryId = null
-            saved.forEachIndexed { i, document ->
-                if (document.id == item.id) saved[i] = document.copy(id = null)
-            }
-        }
-    }
-
-    internal fun openFromLibrary(item: LibraryItem): Boolean {
-        if (busy || libraryWorking || draft) return false
-        if (libraryId == item.id) return true
-        val existing = saved.indexOfFirst { it.id == item.id }
-        if (existing >= 0) {
-            switchTo(if (parts.isNotEmpty() && existing >= slot) existing + 1 else existing)
-            return true
-        }
-        if (count >= 3) return false
-        add()
-        busy = true
-        progress = 1
-        stage = Stage.Import
-        operation = viewModelScope.launch {
-            try {
-                val lines = withContext(Dispatchers.IO) { library.read(item) }
-                val uri = item.source?.let(Uri::parse)
-                if (uri != null) {
-                    val decoded = withContext(Dispatchers.IO) { decodeAudio(app, uri, ::report) }
-                    require(decoded.size / SAMPLES_PER_MS == item.duration)
-                    val overview = withContext(Dispatchers.Default) { recordingPeaks(decoded, 2400) }
-                    peaks = overview
-                    samples = decoded
-                    source = uri
-                }
-                libraryId = item.id
-                name = item.name
-                parts = lines
-                index = item.position
-                progress = 100
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                notice = "Файл изменился или недоступен. Проверь его на телефоне."
-            } finally {
-                stage = Stage.Edit
-                busy = false
-            }
-        }
-        return true
-    }
-
-    internal var phrase by mutableStateOf<String?>(null)
-        private set
-
-    internal fun say(route: Output, value: String) {
-        if (busy || !RelayService.controller.reservePractice()) return
-        busy = true
-        output = route
-        phrase = value
-        message = 0
-        operation = viewModelScope.launch {
-            val token = currentCoroutineContext()[Job]
-            try {
-                val manager = app.getSystemService(AudioManager::class.java)
-                AudioFocus(manager) { if (token?.isActive == true) stop(R.string.focus_error) }.use {
-                    it.acquire()
-                    Narrator(app).use { voice ->
-                        val pcm = withContext(Dispatchers.IO) { voice.render(value) }
-                        withContext(Dispatchers.IO) { playPart(manager, route, pcm, 0, pcm.size) }
-                    }
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (error: Exception) {
-                message = (error as? AudioFault)?.messageId ?: R.string.audio_error
-            } finally {
-                phrase = null
-                output = null
-                busy = false
-                RelayService.controller.releasePractice()
-            }
-        }
-    }
-
     // At most three decoded documents in memory. PCM is never serialized.
     private data class Document(
         val name: String, val lines: List<Fragment>, val pcm: ShortArray?,
-        val overview: FloatArray, val position: Int, val uri: Uri?, val id: String?,
+        val overview: FloatArray, val position: Int, val recording: Boolean,
     )
     private val saved = mutableStateListOf<Document>()
     var slot by mutableIntStateOf(0)
@@ -334,21 +186,18 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     private fun park() {
         if (parts.isEmpty()) return
-        saved.add(slot, Document(name, parts, samples, peaks, index, source, libraryId))
+        saved.add(slot, Document(name, parts, samples, peaks, index, inMemoryRecording))
     }
 
     fun switchTo(target: Int) {
-        if (busy || libraryWorking || draft || target !in 0 until count || (target == slot && parts.isNotEmpty())) return
+        if (busy || draft || target !in 0 until count || (target == slot && parts.isNotEmpty())) return
         park()
         val document = saved.removeAt(target)
-        documentGeneration++
         originalText = null
         text = ""
         slot = target
         name = document.name
-        source = document.uri
-        libraryId = document.id
-        notice = null
+        importedAudio = document.pcm != null && !document.recording
         parts = document.lines
         samples = document.pcm
         peaks = document.overview
@@ -359,25 +208,22 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun add() {
-        if (busy || libraryWorking || draft || count >= 3) return
+        if (busy || draft || count >= 3) return
         park()
         reset()
     }
 
     fun remove() {
-        if (busy || libraryWorking) return
+        if (busy) return
         val target = minOf(slot, saved.lastIndex)
         reset()
         if (target >= 0) switchTo(target)
     }
 
     fun reset() {
-        if (busy || libraryWorking) return
-        documentGeneration++
+        if (busy) return
         originalText = null
-        notice = null
-        source = null
-        libraryId = null
+        importedAudio = false
         stage = Stage.Edit
         slot = saved.size
         text = ""
@@ -427,7 +273,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     fun replace(start: Int, count: Int, replacements: List<Fragment>) {
         if (busy) return
-        notice = null
         parts = parts.take(start) + replacements + parts.drop(start + count)
         index = start
         stage = Stage.Edit
@@ -462,7 +307,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     samples = decoded
                     peaks = overview
                     name = filename
-                    source = uri
+                    importedAudio = true
                 } else {
                     editText(runInterruptible(Dispatchers.IO) {
                         checkNotNull(app.contentResolver.openInputStream(uri)).use(::readExerciseText)
@@ -483,7 +328,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
 
     fun trim(i: Int, start: Int, end: Int) {
         if (busy) return
-        notice = null
         parts = trimLine(parts,i,start,end,duration)
         index = i
     }
