@@ -20,26 +20,19 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.selects.select
 
 enum class Stage { Edit, Import, Split, Play, OpeningMic, Repeat, Speaking, Manual, Complete }
-internal enum class DraftSource { Text, File, Recorder }
+internal enum class DraftSource { List, Text, Recorder }
 
 class Practice(private val app: Application) : AndroidViewModel(app) {
     private val settings = app.getSharedPreferences("public",0)
     // Keep the selected input while the draft UI is replaced by progress or permission pages.
-    internal var draftSource by mutableStateOf(DraftSource.Text)
+    internal var draftSource by mutableStateOf(if (settings.getBoolean("draft",false) && !settings.getString("draftText",null).isNullOrEmpty()) DraftSource.Text else DraftSource.List)
     var text by mutableStateOf(if (settings.getBoolean("draft", false)) settings.getString("draftText","").orEmpty() else "")
     val recordingLimit get() = settings.getInt("minutes", 5).coerceIn(1, 5)
     fun saveDraft() {
         if (settings.getBoolean("draft",false)) settings.edit().putString("draftText", if(parts.isEmpty()) text else "").apply()
     }
-    val recordingBytes get() = saved.filter { it.recording }.sumOf { it.pcm?.size ?: 0 } * 2 +
-        if(inMemoryRecording) (samples?.size ?: 0)*2 else 0
-    fun clearRecordings() {
-        if (busy) return
-        val before = saved.take(slot).count { it.recording }
-        saved.removeAll { it.recording }
-        slot=(slot-before).coerceAtLeast(0)
-        if(inMemoryRecording) remove()
-    }
+    val recordingBytes get() = if (inMemoryRecording) (samples?.size ?: 0) * 2 else 0
+    fun clearRecordings() { if (!busy && inMemoryRecording) reset() }
     var parts by mutableStateOf(emptyList<Fragment>())
         private set
     var stage by mutableStateOf(Stage.Edit)
@@ -77,7 +70,9 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         private set
     var waiting by mutableStateOf(false)
         private set
-    internal val awaitingNext get() = background && waiting && timer == 0 && !whole
+    private var renderedMs = 0
+    internal val waitMs get() = parts.getOrNull(index)?.delayMs(timer, renderedMs) ?: 0
+    internal val awaitingNext get() = background && waiting && waitMs == 0 && !whole
     internal val playLabel get() = when {
         awaitingNext -> if (index == parts.lastIndex) "Завершить" else "Дальше"
         paused -> "Продолжить"
@@ -105,6 +100,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     fun pause(value: Boolean) {
         if (!background || !busy) return
         paused = value
+        if (paused && whole) { resumeMs = playbackMs; persist() }
         PlayerService.refresh(this)
     }
     fun setDelay(value: Int) {
@@ -133,8 +129,10 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 saveDraft()
                 samples = audio
                 peaks = overview
-                name = "Моя запись"
+                fromRecorder = true
+                name = app.getString(R.string.my_recording)
                 parts = listOf(Fragment("", 0, duration))
+                cursor = duration / 2
                 progress = 100
             } catch (e: CancellationException) {
                 throw e
@@ -187,74 +185,202 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private var importedAudio by mutableStateOf(false)
-    internal val inMemoryRecording get() = hasAudio && !importedAudio
-    internal val draft get() = parts.isEmpty() && (hasAudio || text.isNotEmpty())
+    private val store = MaterialStore(java.io.File(app.noBackupFilesDir, "materials-v1"))
+    private var activeId: String? = null
+    private var fromRecorder = false
+    private var resumeMs = 0
+    private var history = History()
+    internal var catalog by mutableStateOf(emptyList<MaterialInfo>())
+        private set
+    internal var deleted by mutableStateOf<MaterialInfo?>(null)
+        private set
+    internal var saving by mutableStateOf(false)
+        private set
+    internal var unsaved by mutableStateOf(false)
+        private set
+    internal var cursor by mutableIntStateOf(0)
+        private set
+    var name by mutableStateOf("")
+        private set
+    internal val inMemoryRecording get() = fromRecorder && activeId == null && hasAudio
+    internal val draft get() = parts.isEmpty() && text.isNotEmpty()
+    internal val current get() = Revision(parts,index,cursor)
+    internal val canUndo get() = history.canUndo
+    internal val canRedo get() = history.canRedo
+    internal val editing get() = parts.isNotEmpty() || draftSource != DraftSource.List
+    private var purgeJob: Job? = null
+    private var revision = 0L
+
+    init {
+        viewModelScope.launch {
+            try {
+                catalog = withContext(MaterialStore.io) { store.cleanTrash(); store.list() }
+            } catch (_: Exception) { message = R.string.material_error }
+        }
+    }
+
+    private fun updateInfo(info: MaterialInfo) {
+        catalog = listOf(info) + catalog.filterNot { it.id == info.id }
+    }
+    private fun persist(create: Boolean = false) {
+        if (parts.isEmpty()) return
+        val id = activeId ?: if (create) java.util.UUID.randomUUID().toString() else return
+        val audio = if (create) samples else null
+        val info = MaterialInfo(id, name, duration, parts.size, index, cursor, fromRecorder, resumeMs)
+        val snapshot = Material(info,parts)
+        val token = ++revision
+        if (create) saving = true
+        viewModelScope.launch {
+            try {
+                withContext(MaterialStore.io) { store.write(snapshot, audio) }
+                if (create) activeId = id
+                updateInfo(info)
+                if (revision == token) unsaved = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (revision == token) {
+                    message = R.string.material_error
+                    unsaved = true
+                }
+            } finally {
+                if (create) saving = false
+            }
+        }
+    }
+    internal fun saveMaterial() {
+        if (!saving && !busy) persist(activeId == null)
+    }
+
+    private fun catalogAction(action: suspend () -> Unit) {
+        if (saving || busy) return
+        saving = true
+        message = 0
+        viewModelScope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = R.string.material_error }
+            finally { saving = false }
+        }
+    }
+
+    internal fun rename(info: MaterialInfo, title: String) {
+        val value = title.trim().take(120)
+        if (value.isBlank()) return
+        catalogAction {
+            withContext(MaterialStore.io) { store.rename(info.id,value) }
+            updateInfo(info.copy(title = value))
+        }
+    }
+
+    internal fun delete(info: MaterialInfo) = catalogAction {
+        purgeJob?.cancel()
+        val previous = deleted
+        withContext(MaterialStore.io) {
+            previous?.let { store.purge(it.id) }
+            store.hide(info.id)
+        }
+        catalog = catalog.filterNot { it.id == info.id }
+        deleted = info
+        purgeJob = viewModelScope.launch {
+            delay(6500)
+            deleted = null
+            try { withContext(MaterialStore.io) { store.purge(info.id) } }
+            catch (_: java.io.IOException) { message = R.string.material_error }
+            catch (_: IllegalStateException) { message = R.string.material_error }
+        }
+    }
+
+    internal fun undoDelete() {
+        val info = deleted ?: return
+        catalogAction {
+            purgeJob?.cancel()
+            withContext(MaterialStore.io) { store.restore(info.id) }
+            deleted = null
+            updateInfo(info)
+        }
+    }
+
+    internal fun open(info: MaterialInfo, playNow: Output? = null) {
+        if (busy || saving || editing) return
+        message = 0
+        busy = true
+        stage = Stage.Import
+        progress = 1
+        operation = viewModelScope.launch {
+            try {
+                val (doc, audio, overview) = withContext(MaterialStore.io) {
+                    val doc = store.read(info.id)
+                    val audio = store.audio(doc.info)
+                    Triple(doc,audio,audio?.let { recordingPeaks(it,2400) } ?: FloatArray(0))
+                }
+                samples = audio
+                peaks = overview
+                parts = doc.parts
+                name = doc.info.title
+                activeId = info.id
+                fromRecorder = doc.info.recorded
+                index = doc.info.index
+                cursor = doc.info.position
+                resumeMs = doc.info.resumeMs
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) { message = R.string.material_error }
+            finally { stage = Stage.Edit; busy = false }
+            if (playNow != null && message == 0) play(playNow, singleRecording && parts[0].pause == 0)
+        }
+    }
+
+    internal fun change(next: Revision) {
+        if (busy || saving || current == next) return
+        history.save(current)
+        applyRevision(next)
+    }
+    private fun applyRevision(next: Revision) {
+        parts = next.lines
+        index = next.index
+        cursor = next.cursor
+        resumeMs = 0
+        stage = Stage.Edit
+        persist()
+    }
+    internal fun undo() { if (!busy && !saving) history.undo(current)?.let(::applyRevision) }
+    internal fun redo() { if (!busy && !saving) history.redo(current)?.let(::applyRevision) }
+    internal fun seekEditor(ms: Int) {
+        if (busy || saving) return
+        cursor = ms.coerceIn(0,duration)
+        if (singleRecording) resumeMs = (cursor - parts.first().start).coerceAtLeast(0)
+        stage = Stage.Edit
+        index = parts.indexOfFirst { cursor < it.end }.let { if (it < 0) parts.lastIndex else it }
+        persist()
+    }
+    internal fun changePart(replacement: List<Fragment>) {
+        if (replacement.isEmpty()) return
+        change(current.copy(lines = parts.take(index) + replacement + parts.drop(index+1)))
+    }
+
     fun receiveSharedText(value: String): Boolean {
-        if (busy || draft || count >= 3 || value.isBlank() ||
+        if (busy || saving || inMemoryRecording || unsaved || draft || value.isBlank() ||
             value.length > MAX_TEXT || '\u0000' in value) return false
-        add()
+        reset()
+        draftSource = DraftSource.Text
         editText(value)
         separateSentences()
         return true
     }
 
-    // At most three decoded documents in memory. PCM is never serialized.
-    private data class Document(
-        val name: String, val lines: List<Fragment>, val pcm: ShortArray?,
-        val overview: FloatArray, val position: Int, val recording: Boolean,
-    )
-    private val saved = mutableStateListOf<Document>()
-    var slot by mutableIntStateOf(0)
-        private set
-    var name by mutableStateOf("")
-        private set
-    val count get() = saved.size + if (parts.isEmpty()) 0 else 1
-
-    private fun park() {
-        if (parts.isEmpty()) return
-        saved.add(slot, Document(name, parts, samples, peaks, index, inMemoryRecording))
-    }
-
-    fun switchTo(target: Int) {
-        if (busy || draft || target !in 0 until count || (target == slot && parts.isNotEmpty())) return
-        park()
-        val document = saved.removeAt(target)
-        originalText = null
-        text = ""
-        slot = target
-        whole = false
-        name = document.name
-        importedAudio = document.pcm != null && !document.recording
-        parts = document.lines
-        samples = document.pcm
-        peaks = document.overview
-        index = document.position
-        stage = Stage.Edit
-        progress = 100
-        message = 0
-    }
-
-    fun add() {
-        if (busy || draft || count >= 3) return
-        park()
-        reset()
-    }
-
-    fun remove() {
-        if (busy) return
-        val target = minOf(slot, saved.lastIndex)
-        reset()
-        if (target >= 0) switchTo(target)
-    }
-
     fun reset() {
-        if (busy) return
-        draftSource = DraftSource.Text
+        if (busy || saving) return
+        revision++
+        history = History()
+        activeId = null
+        fromRecorder = false
+        unsaved = false
+        cursor = 0
+        resumeMs = 0
         originalText = null
-        importedAudio = false
+        draftSource = DraftSource.List
         stage = Stage.Edit
-        slot = saved.size
         whole = false
         text = ""
         name = ""
@@ -265,17 +391,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         message = 0
         index = 0
         saveDraft()
-    }
-
-    fun detachAudio() {
-        if (busy || parts.isNotEmpty()) return
-        draftSource = DraftSource.Text
-        name = ""
-        samples = null
-        peaks = FloatArray(0)
-        importedAudio = false
-        message = 0
-        progress = 0
     }
 
     fun openWhole() {
@@ -299,7 +414,8 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 val lines = withContext(Dispatchers.Default) { userLines(source,length) }
                 if (lines.isEmpty()) message = R.string.empty_text else {
                     parts = lines
-                    if (samples == null) name = lines.first().text.take(48)
+                    name = lines.first().text.take(80)
+                    persist(create = true)
                     saveDraft()
                     message = 0
                     progress = 100
@@ -314,22 +430,17 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun replace(start: Int, count: Int, replacements: List<Fragment>) {
-        if (busy) return
-        parts = parts.take(start) + replacements + parts.drop(start + count)
-        index = start
-        stage = Stage.Edit
-    }
-
     fun select(index: Int) {
         if (!busy && index in parts.indices) {
             this.index = index
+            cursor = parts[index].start
+            persist()
             stage = Stage.Edit
         }
     }
 
     fun import(uri: Uri, audio: Boolean) {
-        if (busy || parts.isNotEmpty()) return
+        if (busy || saving || parts.isNotEmpty()) return
         busy = true
         progress = 1
         message = 0
@@ -349,8 +460,11 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     val overview = withContext(Dispatchers.Default) { recordingPeaks(decoded, 2400) }
                     samples = decoded
                     peaks = overview
-                    name = filename
-                    importedAudio = true
+                    name = displayTitle(filename).ifBlank { app.getString(R.string.audio_tile) }
+                    require(duration > 0)
+                    parts = listOf(Fragment("",0,duration))
+                    cursor = duration / 2
+                    persist(create = true)
                 } else {
                     val imported = runInterruptible(Dispatchers.IO) {
                         checkNotNull(app.contentResolver.openInputStream(uri)).use(::readExerciseText)
@@ -365,42 +479,6 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 progress = if (message == 0 && isActive) 100 else 0
                 stage = Stage.Edit
                 busy = false
-            }
-        }
-    }
-
-    fun trim(i: Int, start: Int, end: Int) {
-        if (busy) return
-        parts = trimLine(parts,i,start,end,duration)
-        index = i
-    }
-
-    var previewing by mutableStateOf(false)
-        private set
-    fun preview(route: Output, start: Int, end: Int) {
-        val audio = samples ?: return
-        if (busy || !RelayService.controller.reservePractice()) return
-        output = route
-        busy = true
-        previewing = true
-        message = 0
-        operation = viewModelScope.launch {
-            val token = currentCoroutineContext()[Job]
-            try {
-                val manager = app.getSystemService(AudioManager::class.java)
-                AudioFocus(manager) { if (token?.isActive == true) stop(R.string.focus_error) }.use {
-                    it.acquire()
-                    withContext(Dispatchers.IO) { playPart(manager,route,audio,start * SAMPLES_PER_MS,end * SAMPLES_PER_MS) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                message = (e as? AudioFault)?.messageId ?: R.string.audio_error
-            } finally {
-                previewing = false
-                output = null
-                busy = false
-                RelayService.controller.releasePractice()
             }
         }
     }
@@ -420,15 +498,15 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun play(route: Output, continuous: Boolean = false) {
-        if (busy || parts.isEmpty() || !RelayService.controller.reservePractice()) return
+        if (saving || busy || parts.isEmpty() || !RelayService.controller.reservePractice()) return
         seek.set(-1)
         playbackMs = 0
         whole = continuous && hasAudio
-        background = whole || !automatic
+        background = whole || !automatic || parts.none { it.pause == 0 }
         paused = false
         steps = if (!whole && background) Channel(Channel.CONFLATED) else null
         waiting = false
-        if (stage == Stage.Complete) index = 0
+        if (stage == Stage.Complete) { index = 0; cursor = parts.first().start }
         stage = Stage.Play
         output = route
         busy = true
@@ -450,7 +528,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     val window = playbackWindow(parts, duration)
                     val endSample = if (window.end == duration) original.size else window.end * SAMPLES_PER_MS
                     withContext(Dispatchers.IO) {
-                        var offset = 0
+                        var offset = resumeMs.takeIf { it in 0 until window.duration } ?: 0
                         do {
                             playPart(manager, route, original, (window.start + offset) * SAMPLES_PER_MS, endSample,
                                 moved = { playbackMs = (it - window.start).coerceIn(0,window.duration) },
@@ -461,6 +539,8 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     }
                 } else playWithSteps(index, parts.lastIndex, steps, play = { position ->
                     index = position
+                    cursor = parts[position].start
+                    persist()
                     waiting = false
                     stage = Stage.Play
                     PlayerService.refresh(this@Practice)
@@ -471,6 +551,7 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                     }
                     val start = if (original == null) 0 else part.start * SAMPLES_PER_MS
                     val end = if (original == null) pcm.size else part.end * SAMPLES_PER_MS
+                    renderedMs = (end - start) / SAMPLES_PER_MS
                     Haptics.line(app)
                     withContext(Dispatchers.IO) { playPart(manager, route, pcm, start, end) { paused } }
                 }, awaitReplay = { awaitAnswer(manager) })
@@ -489,11 +570,22 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
                 waiting = false
                 runCatching { narrator?.close() }
                 runCatching { focus?.close() }
-                if (stage != Stage.Complete) stage = Stage.Edit
+                if (stage != Stage.Complete) {
+                    stage = Stage.Edit
+                    if (whole) {
+                        resumeMs = playbackMs
+                        cursor = (parts.first().start + playbackMs).coerceIn(0,duration)
+                    }
+                } else {
+                    index = 0
+                    resumeMs = 0
+                    cursor = parts.first().start
+                }
+                persist()
                 output = null
                 busy = false
                 RelayService.controller.releasePractice()
-                if (whole && stage==Stage.Complete && inMemoryRecording && settings.getBoolean("eraseOnPlay",false)) remove()
+                if (whole && stage==Stage.Complete && inMemoryRecording && settings.getBoolean("eraseOnPlay",false)) reset()
             }
         }
     }
@@ -504,21 +596,23 @@ class Practice(private val app: Application) : AndroidViewModel(app) {
         try {
             waiting = true
             PlayerService.refresh(this)
-            if (timer > 0) {
+            val time = waitMs
+            if (time > 0) {
                 stage = Stage.Repeat
-                seconds = timer
-                var ticks = timer * 10
-                while (ticks > 0) {
-                    val command = withTimeoutOrNull(100) { actions.receive() }
+                var left = time
+                while (left > 0) {
+                    seconds = (left + 999) / 1000
+                    val tick = minOf(left,100)
+                    val command = withTimeoutOrNull(tick.toLong()) { actions.receive() }
                     if (command != null) return command
-                    if (!paused) ticks--
-                    seconds = (ticks + 9) / 10
+                    if (!paused) left -= tick
                 }
                 return false
             }
             if (automatic && !app.allowed(Manifest.permission.RECORD_AUDIO)) automatic = false
-            if (automatic) stage = Stage.OpeningMic
-            return awaitReply(actions, automatic, manual = { stage = Stage.Manual }) {
+            val voice = automatic && parts[index].pause == 0
+            if (voice) stage = Stage.OpeningMic
+            return awaitReply(actions, voice, manual = { stage = Stage.Manual }) {
                 listenForAnswer(manager, coroutineContext) { status ->
                     launch(Dispatchers.Main) {
                         if (commands === actions && stage != Stage.Manual) stage = status

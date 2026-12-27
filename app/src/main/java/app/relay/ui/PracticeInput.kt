@@ -1,9 +1,6 @@
 package app.relay.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -12,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource as label
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.relay.R
@@ -30,60 +26,27 @@ internal fun PracticeInput(p: Practice, file: (Boolean) -> Unit, record: () -> U
         dismissButton = { TextButton({ replaceText = false }) { Text("Отмена") } },
     )
     Body {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp)) {
-            Box(Modifier.weight(1f)) { Title(label(R.string.practice)) }
-            if (p.draft) IconButton(clear) { Icon(Icons.Default.Delete, "Очистить черновик", tint = Faint) }
-        }
-        if (!p.hasAudio) {
-            Options(listOf("Текст", "Аудио", "Диктофон"), p.draftSource.ordinal) { p.draftSource = DraftSource.entries[it] }
-        }
-        if (p.message != 0) Detail(label(p.message), Coral)
+        TextButton(clear) { Text(label(R.string.my_materials)) }
+        Title(label(if (p.draftSource == DraftSource.Recorder) R.string.record_tile else R.string.text_tile))
+        if (p.message != 0) Detail(label(p.message),Coral)
         when {
-            p.hasAudio -> {
-                Glass(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                        Text(p.name, maxLines=2, overflow=TextOverflow.Ellipsis, fontWeight=FontWeight.Bold)
-                        Detail("Аудио · %d:%02d".format(p.duration / 60000, p.duration / 1000 % 60), Accent)
-                        Row {
-                            TextButton({ file(true) }) { Text("Заменить") }
-                            TextButton(p::detachAudio) { Text("Убрать аудио") }
-                        }
-                    }
-                }
-                Detail("Для пауз добавь текст записи. Relay оценит границы по длине строк. Их можно поправить вручную.")
-                SourceText(p) { if (p.text.isBlank()) file(false) else replaceText = true }
-                if (p.text.isNotBlank()) Primary("Разметить по строкам") { p.prepareText() }
-                else Primary("Открыть без нарезки") { p.openWhole() }
-            }
             p.draftSource == DraftSource.Recorder -> {
                 Glass(Modifier.fillMaxWidth()) {
                     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                         Text("Запиши свой голос", fontWeight=FontWeight.Bold, fontSize=19.sp)
                         Detail("До ${p.recordingLimit} мин. Запись можно прослушать целиком или разделить вручную.")
-                        Detail("Запись хранится в памяти до закрытия материала или приложения.")
+                        Detail(label(R.string.keep_recording))
                     }
                 }
                 Primary("Начать запись", click=record)
-            }
-            p.draftSource == DraftSource.File -> {
-                Glass(Modifier.fillMaxWidth()) {
-                    Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Text("Аудиофайл с телефона", fontWeight=FontWeight.Bold, fontSize=19.sp)
-                        Detail("MP3, M4A, AAC или WAV · до 10 минут", Accent)
-                        Detail(if (p.text.isNotBlank()) "Текст останется в черновике. По его строкам можно разметить аудио."
-                            else "Слушай целиком или добавь текст, чтобы расставить паузы.")
-                    }
-                }
-                Primary("Выбрать аудио") { file(true) }
             }
             else -> {
                 Detail("Вставь текст или открой TXT. Телефон прочитает его вслух с паузой после каждой строки.")
                 SourceText(p) { if (p.text.isBlank()) file(false) else replaceText = true }
                 Primary("Подготовить озвучку", p.text.isNotBlank()) { p.prepareText() }
-                Detail("Аудиофайл не нужен. Для прослушивания выбери Bluetooth-наушники.")
+                Detail(label(R.string.keep_text))
             }
         }
-        if (!p.draft && p.count > 0) Secondary("К открытым файлам (${p.count})") { p.switchTo(p.count-1) }
     }
 }
 
@@ -92,7 +55,7 @@ private fun SourceText(p: Practice, load: () -> Unit) {
     Glass(Modifier.fillMaxWidth()) {
         Column(verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (p.hasAudio) "Текст записи" else "Твой текст", Modifier.weight(1f),
+                Text("Твой текст", Modifier.weight(1f),
                     fontWeight=FontWeight.SemiBold)
                 TextButton(load) {
                     DocumentGlyph()

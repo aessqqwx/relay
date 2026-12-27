@@ -84,14 +84,14 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
     val importFile=rememberLauncherForActivityResult(LocalDocument()) {transfer(it,true)}
     if(page==Page.Storage) {
         val used=p.recordingBytes
-        Detail("Диктофон · %.2f МБ из 28,8 МБ".format(used/1e6))
-        LinearProgressIndicator(progress={ used/28800000f },modifier=Modifier.fillMaxWidth())
-        Detail("До трёх записей по пять минут. Хранятся в оперативной памяти до закрытия материала или процесса.")
+        Detail("Диктофон · %.2f МБ из 9,6 МБ".format(used/1e6))
+        LinearProgressIndicator(progress={ used/9600000f },modifier=Modifier.fillMaxWidth())
+        Detail(stringResource(R.string.player_storage))
         var minutes by remember { mutableIntStateOf(prefs.getInt("minutes",5)) }
         Detail("Лимит новой записи")
         Options(listOf("1 мин","3 мин","5 мин"),(minutes-1)/2) { minutes=it*2+1; prefs.edit().putInt("minutes",minutes).apply() }
-        Toggle(prefs,"eraseOnPlay","Удалять после прослушивания","Удалять запись диктофона после полного воспроизведения.",false)
-        Secondary("Удалить записи диктофона",ready && used>0) { confirm=true }
+        Toggle(prefs,"eraseOnPlay","Удалять после прослушивания","Очищать только несохранённую запись после полного воспроизведения.",false)
+        Secondary("Удалить несохранённую запись",ready && used>0) { confirm=true }
         Detail("Кеш озвучки · %.2f МБ".format(size/1e6))
         Detail("Озвучка удаляется после каждого фрагмента. Очистка убирает файлы, оставшиеся после сбоя.")
         Secondary("Очистить кеш аудио",ready) {scope.launch { withContext(Dispatchers.IO){Narrator.cleanCache(ctx)};rev++;status="Кеш проверен" }}
@@ -111,7 +111,7 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
     if(working) LinearProgressIndicator()
     if(status.isNotEmpty()) Detail(status,Accent)
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Подтверди удаление")},
-        text={Text(if(page==Page.Storage) "Все временные записи диктофона будут потеряны." else "Android удалит настройки и все локальные данные Relay, включая старые тексты. Исходные файлы останутся.")},
+        text={Text(if(page==Page.Storage) "Несохранённая запись будет потеряна." else "Android удалит настройки, тексты, записи, копии аудио и разметку Relay. Исходные файлы останутся.")},
         confirmButton={TextButton({
             confirm=false
             if(page==Page.Storage) p.clearRecordings() else {

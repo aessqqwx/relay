@@ -189,7 +189,7 @@ internal fun Preferences(page:Page, look:Appearance, update:(Appearance)->Unit, 
             Secondary("Синтез речи Android") {
                 runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }.onFailure { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
             }
-            Toggle(prefs,"draft","Сохранять черновик","Сохранять введённый текст до подготовки озвучки. Аудио не сохраняется.",false) {
+            Toggle(prefs,"draft","Сохранять черновик","Сохранять введённый текст до подготовки озвучки. Готовые материалы хранятся отдельно.",false) {
                 if(it) practice.saveDraft() else prefs.edit().remove("draftText").apply()
             }
         }

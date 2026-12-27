@@ -10,7 +10,7 @@ import kotlin.math.sqrt
 
 const val SAMPLES_PER_MS = 16
 const val PRACTICE_RATE = 16000
-data class Fragment(val text: String, val start: Int = 0, val end: Int = 0, val newStanza: Boolean = false)
+data class Fragment(val text: String, val start: Int = 0, val end: Int = 0, val newStanza: Boolean = false, val pause: Int = 0)
 
 internal const val MAX_TEXT = 50_000
 

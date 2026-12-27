@@ -1,6 +1,7 @@
 package app.relay
 
 import android.content.Intent
+import app.relay.practice.*
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -34,6 +35,11 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FirstRunTest {
     private lateinit var window: View
+
+
+    @org.junit.After fun resetFrames() {
+        ShadowChoreographer.setPaused(false)
+    }
 
     private fun settle() {
         repeat(24) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(35)) }
@@ -120,14 +126,17 @@ class FirstRunTest {
             screenshot("03-start")
             assertTrue(activity.getSharedPreferences("appearance",0).getBoolean("onboarded",false))
             tap("Плеер", capture = true)
+            find("Мои материалы")
+            find("Аудио")
+            screenshot("04-materials")
+            tap("Текст")
             find("Открыть TXT")
             screenshot("04-text")
-            tap("Аудио")
-            find("Выбрать аудио")
-            screenshot("05-file")
-            tap("Диктофон")
+            tap("Мои материалы")
+            tap("Запись")
             find("Начать запись")
             screenshot("06-record")
+            tap("Мои материалы")
             tap("Утилиты")
             find("Измерить задержку")
             screenshot("08-utilities")
@@ -163,6 +172,7 @@ class FirstRunTest {
             screenshot("11-shared")
             tap("Подготовить озвучку")
             find("Строка 1 из 2")
+            find("Автосохранение")
             screenshot("12-ready")
             tap("Выбрать наушники")
             find("Разрешить Bluetooth")
@@ -170,6 +180,48 @@ class FirstRunTest {
             find("Строка 1 из 2")
             assertFalse(RelayService.controller.current.active)
             assertFalse(RelayService.controller.practice)
+        }
+    }
+
+    // Separate SDK sandboxes keep AndroidUiDispatcher bound to the right Choreographer.
+    @Config(sdk = [35])
+    @Test fun editLocalAudioWithoutText() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("appearance",0).edit().putBoolean("onboarded",true).apply()
+        val store = MaterialStore(File(app.noBackupFilesDir,"materials-v1"))
+        val id = java.util.UUID.randomUUID().toString()
+        val info = MaterialInfo(id,"Пробная запись",12000,2,0,3000,false)
+        val audio = ShortArray(12000*SAMPLES_PER_MS) { i ->
+            (kotlin.math.sin(i * .15) * (9000 + 5000 * kotlin.math.cos(i * .002) + 3900 * kotlin.math.sin(i*.00008))).toInt().toShort()
+        }
+        store.write(Material(info,listOf(Fragment("",0,6000),Fragment("",6000,12000))),audio)
+        Robolectric.buildActivity(MainActivity::class.java).setup().use { controller ->
+            window = controller.get().window.decorView
+            settle()
+            tap("Плеер")
+            find("Пробная запись")
+            screenshot("materials")
+            tap("Пробная запись")
+            find("Разрезать")
+            screenshot("edit-wave")
+            tap("Разрезать")
+            find("Кусок 2 из 3")
+            tap("Отменить")
+            find("Кусок 1 из 2")
+            tap("Повторить правку")
+            find("Кусок 2 из 3")
+            tap("Склеить")
+            find("Кусок 2 из 2")
+            tap("Мои материалы")
+            find("Пробная запись")
+            ShadowChoreographer.setPaused(true)
+            ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+            tap("Действия с материалом Пробная запись")
+            val popup = android.view.inspector.WindowInspector.getGlobalWindowViews().last { it != window }
+            window = popup
+            find("Переименовать")
+            find("Паузы")
+            find("Удалить")
         }
     }
 }
