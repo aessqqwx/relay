@@ -1,3 +1,14 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="6.5" android:strokeLineCap="round" android:pathData="M32,50v8 M43,39v30 M54,31v46 M65,44v20 M76,49v10"/>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Keep the base inside the adaptive icon's 66 dp safe circle. -->
+    <group android:pivotX="54" android:pivotY="54" android:scaleX="0.97" android:scaleY="0.97">
+        <path android:pathData="M38 43C36 19 72 19 70 43"
+            android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" />
+        <path android:pathData="M39 47Q42 40 50 39V36H58V39Q66 40 69 47Z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M40 66V72M47 59V74M54 52V74M61 61V74M68 68V72"
+            android:strokeWidth="4.6" android:strokeLineCap="round" android:strokeColor="#FFFFFF" />
+        <path android:pathData="M39.5,81.5H68.5" android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" android:strokeWidth="5" />
+    </group>
 </vector>

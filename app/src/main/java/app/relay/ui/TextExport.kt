@@ -87,7 +87,7 @@ internal fun rememberTextExport(offerOnHome: Boolean): (() -> Unit)? {
         }
     }
     if (offerOnHome && !offered) {
-        AlertDialog(
+        RelayDialog(
             onDismissRequest = ::dismiss,
             title = { Text(stringResource(R.string.text_offer)) },
             text = { Text(stringResource(R.string.text_offer_hint)) },

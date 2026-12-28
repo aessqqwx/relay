@@ -79,14 +79,15 @@ internal fun Welcome(continueSetup: () -> Unit, skip: () -> Unit) {
             Spacer(Modifier.height(if(compact) 14.dp else 28.dp))
             Text(label(R.string.say_phone), textAlign = TextAlign.Center,
                 fontSize = if (compact) 21.sp else 26.sp, lineHeight = 32.sp,
-                fontWeight = FontWeight.ExtraBold, letterSpacing = (-.8).sp)
+                fontWeight = FontWeight.Black, letterSpacing = (-.8).sp)
             Spacer(Modifier.height(10.dp))
             Text(label(R.string.welcome_receiver),
                 textAlign = TextAlign.Center, color = Paper)
             if (BuildConfig.PRACTICE) {
                 Spacer(Modifier.height(16.dp))
                 Text(label(R.string.welcome_player),
-                    textAlign = TextAlign.Center, color = Faint, fontSize = 15.sp, lineHeight = 21.sp)
+                    textAlign = TextAlign.Center, color = Accent, fontSize = 21.sp, lineHeight = 24.sp,
+                    fontFamily = cormorant, fontWeight = FontWeight.Medium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
             }
             Spacer(Modifier.height(if(compact) 14.dp else 28.dp))
         }
@@ -113,7 +114,7 @@ internal fun PermissionPage(step: PermissionStep, purpose: AccessPurpose, denied
                 AccessPurpose.Measurement -> listOf(PermissionStep.Bluetooth, PermissionStep.Microphone)
                 else -> listOf(PermissionStep.Bluetooth, PermissionStep.Microphone, PermissionStep.Notification)
             }
-            Column(Modifier.fillMaxWidth().background(Plate, CardShape)
+            Column(Modifier.fillMaxWidth().frost()
                 .padding(horizontal = 16.dp)) {
                 items.forEachIndexed { i, item ->
                     val ready = when(item) {

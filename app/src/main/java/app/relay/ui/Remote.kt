@@ -67,17 +67,17 @@ internal class Remote(private val host: Service) {
         if (hidden) return
         val row = view ?: LinearLayout(host).apply {
             background = GradientDrawable().apply {
-                setColor(0xF0212024.toInt())
+                setColor(0xF0231912.toInt())
                 cornerRadius = 28 * dp
                 setStroke(dp.roundToInt(),0x555F5954)
             }
         }
         row.removeAllViews()
         val handle = row.button("⠿", "Перетащить пульт", null)
-        handle.setTextColor(if (active) 0xffffb38d.toInt() else 0xffaaa6a5.toInt())
+        handle.setTextColor(if (active) 0xffffb36b.toInt() else 0xffaaa6a5.toInt())
         val indicator = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (active) 0xffffb38d.toInt() else 0xffaaa6a5.toInt())
+            setColor(if (active) 0xffffb36b.toInt() else 0xffaaa6a5.toInt())
             setSize((7*dp).roundToInt(), (7*dp).roundToInt())
         }
         handle.setPadding((9*dp).roundToInt(), 0, 0, 0)

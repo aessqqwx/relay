@@ -184,10 +184,14 @@ class FirstRunTest {
             find("Настроить доступ")
             assertFalse(RelayService.controller.current.active)
             assertFalse(RelayService.controller.practice)
+            val appearance = controller.get().getSharedPreferences("appearance", 0)
+            appearance.edit().putBoolean("lite",true).apply()
             controller.recreate()
             window = controller.get().window.decorView
             settle()
             find("Настроить доступ")
+            screenshot("05-lite")
+            appearance.edit().putBoolean("lite",false).apply()
             val share = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "Слышно хорошо. Повтори вторую строку.")
             controller.newIntent(share)
@@ -225,6 +229,13 @@ class FirstRunTest {
     @Test fun editLocalAudioWithoutText() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         app.getSharedPreferences("appearance",0).edit().putBoolean("onboarded",true).apply()
+        for (res in listOf(R.mipmap.relay, R.mipmap.mono, R.mipmap.amber)) {
+            val icon = app.getDrawable(res) as android.graphics.drawable.AdaptiveIconDrawable
+            assertNotNull(icon.foreground)
+            assertNotNull(icon.background)
+            assertNotNull(icon.monochrome)
+        }
+        assertNotNull(app.getDrawable(R.drawable.signal))
         val store = MaterialStore(File(app.noBackupFilesDir,"materials-v1"))
         val id = java.util.UUID.randomUUID().toString()
         val info = MaterialInfo(id,"Пробная запись",12000,2,0,3000,false)
@@ -259,6 +270,7 @@ class FirstRunTest {
             find("Переименовать")
             find("Паузы")
             find("Удалить")
+            screenshot("05-sheet")
         }
     }
 }

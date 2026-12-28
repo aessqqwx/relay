@@ -104,7 +104,7 @@ internal fun SettingsScreen(
                 shape=CardShape)
             for ((group,entries) in results) {
                 Detail(group,Accent)
-                Column(Modifier.clip(CardShape).background(Plate)) {
+                Column(Modifier.frost()) {
                     entries.forEachIndexed { index,(page,title,icon) -> key(page) {
                         val open = expanded == page
                         val bring = remember { BringIntoViewRequester() }
@@ -151,7 +151,7 @@ internal fun Collapsing(title:String, offset:()->Float, content:@Composable Colu
     val amount by remember(motion,density,offset) { derivedStateOf { if(motion) (offset()/density/90).coerceIn(0f,1f) else 0f } }
     Column(Modifier.fillMaxSize()) {
         Text(title,Modifier.padding(horizontal=16.dp,vertical=(11-6*amount).dp),fontSize=(30-10*amount).sp,lineHeight=(36-9*amount).sp,
-            fontWeight=FontWeight.ExtraBold,letterSpacing=(-.7).sp)
+            fontWeight=FontWeight.Black,letterSpacing=(-.7).sp)
         content()
     }
 }

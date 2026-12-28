@@ -18,7 +18,7 @@ import app.relay.practice.Practice
 @Composable
 internal fun PracticeInput(p: Practice, file: (Boolean) -> Unit, record: () -> Unit, clear: () -> Unit) {
     var replaceText by rememberSaveable { mutableStateOf(false) }
-    if (replaceText) AlertDialog(
+    if (replaceText) RelayDialog(
         onDismissRequest = { replaceText = false },
         title = { Text("Заменить введённый текст?") },
         text = { Text("После загрузки TXT в черновике останется только текст из файла.") },

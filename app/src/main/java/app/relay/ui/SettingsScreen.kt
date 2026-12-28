@@ -38,7 +38,7 @@ import app.relay.R
 enum class AccentTone(@StringRes val label: Int, val color: Color) {
     Sage(R.string.tone_sage, Color(0xFFA8DFBA)),
     Ice(R.string.tone_ice, Color(0xFFA1D5FF)),
-    Ember(R.string.tone_ember, Color(0xFFFFB38D)),
+    Ember(R.string.tone_ember, Color(0xFFFFB36B)),
 }
 
 data class Appearance @JvmOverloads constructor(

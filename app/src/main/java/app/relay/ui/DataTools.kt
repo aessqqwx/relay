@@ -30,7 +30,7 @@ internal fun IconChoice() {
     fun current()=(1..2).firstOrNull {ctx.packageManager.getComponentEnabledSetting(ComponentName(ctx,ctx.packageName+".Icon"+it))==PackageManager.COMPONENT_ENABLED_STATE_ENABLED} ?: 0
     var index by remember { mutableIntStateOf(current()) }
     Detail("Значок приложения")
-    Options(listOf("Relay","Моно","Янтарь"),index) { changeIcon(ctx,it);index=it }
+    Options(listOf("Тёмный","Моно","Янтарь"),index) { changeIcon(ctx,it);index=it }
 }
 
 @Composable
@@ -110,7 +110,7 @@ internal fun DataTools(page:Page,p:Practice,free:Boolean,look:Appearance,applyLo
     if(!free) Detail("Сначала останови сеанс.")
     if(working) LinearProgressIndicator()
     if(status.isNotEmpty()) Detail(status,Accent)
-    if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("Подтверди удаление")},
+    if(confirm) RelayDialog(onDismissRequest={confirm=false},title={Text("Подтверди удаление")},
         text={Text(if(page==Page.Storage) "Несохранённая запись будет потеряна." else "Android удалит настройки, тексты, записи, копии аудио и разметку Relay. Исходные файлы останутся.")},
         confirmButton={TextButton({
             confirm=false

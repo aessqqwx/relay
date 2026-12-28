@@ -1,0 +1,12 @@
+Haze 1.1.1
+Copyright 2024 Christopher Banes and the Haze project contributors
+https://github.com/chrisbanes/haze
+
+Cache4k 0.13.0
+https://github.com/ReactiveCircus/cache4k
+
+Poko annotations 0.17.2
+https://github.com/drewhamilton/Poko
+
+All three are distributed under the Apache License, Version 2.0.
+See Apache-2.0.txt in this directory.

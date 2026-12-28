@@ -12,7 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource as label
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -38,14 +38,34 @@ internal fun OutputChip(route: Output?, choose: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MaterialsScreen(p: Practice, selected: Output?, choose: () -> Unit, file: (Boolean) -> Unit) {
     var renaming by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by rememberSaveable { mutableStateOf<String?>(null) }
+    p.catalog.firstOrNull { it.id == menu }?.let { info ->
+        val sheet = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ModalBottomSheet(
+            onDismissRequest = { menu = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = sheet, containerColor = Color.Transparent, contentColor = Paper,
+            tonalElevation = 0.dp, dragHandle = null,
+        ) {
+            // The pane must travel with the sheet, inside Material's offset and clip.
+            Column(Modifier.fillMaxWidth().frost(sheet, opacity = .84f).padding(bottom = 16.dp)) {
+                BottomSheetDefaults.DragHandle(Modifier.align(Alignment.CenterHorizontally))
+                Text(info.title, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DropdownMenuItem({ Text(label(R.string.rename)) }, { menu = null; renaming = info.id })
+                DropdownMenuItem({ Text(label(R.string.pauses)) }, { menu = null; p.open(info) })
+                DropdownMenuItem({ Text(label(R.string.delete),color = Coral) }, { menu = null; p.delete(info) })
+            }
+        }
+    }
     val item = p.catalog.firstOrNull { it.id == renaming }
     if (item != null) {
         var title by rememberSaveable(item.id) { mutableStateOf(item.title) }
-        AlertDialog(onDismissRequest = { renaming = null }, title = { Text(label(R.string.rename)) },
+        RelayDialog(onDismissRequest = { renaming = null }, title = { Text(label(R.string.rename)) },
             text = { OutlinedTextField(title, { title = it.take(120) }, singleLine = true) },
             confirmButton = { TextButton({ p.rename(item,title); renaming = null }, enabled = title.isNotBlank()) { Text(label(R.string.save)) } },
             dismissButton = { TextButton({ renaming = null }) { Text(label(R.string.cancel)) } })
@@ -79,7 +99,7 @@ internal fun MaterialsScreen(p: Practice, selected: Output?, choose: () -> Unit,
                 }
             }
             items(p.catalog, key = { it.id }) { info ->
-                Row(Modifier.fillMaxWidth().clip(CardShape).background(Plate).padding(start = 8.dp, end = 2.dp),
+                Row(Modifier.fillMaxWidth().frost().padding(start = 8.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     FilledIconButton({ p.open(info,selected) }, enabled = !p.saving) {
                         Icon(Icons.Default.PlayArrow,label(R.string.play_named, info.title))
@@ -91,15 +111,8 @@ internal fun MaterialsScreen(p: Practice, selected: Output?, choose: () -> Unit,
                             if (info.duration > 0) R.plurals.pieces else R.plurals.lines, info.count,info.count)
                         Detail(if (info.duration == 0) count else clockText(info.duration) + " · " + count)
                     }
-                    Box {
-                        IconButton({ menu = info.id }, enabled = !p.saving) {
-                            Icon(Icons.Default.MoreVert,label(R.string.menu_named, info.title))
-                        }
-                        DropdownMenu(menu == info.id, { menu = null }) {
-                            DropdownMenuItem({ Text(label(R.string.rename)) }, { menu = null; renaming = info.id })
-                            DropdownMenuItem({ Text(label(R.string.pauses)) }, { menu = null; p.open(info) })
-                            DropdownMenuItem({ Text(label(R.string.delete),color = Coral) }, { menu = null; p.delete(info) })
-                        }
+                    IconButton({ menu = info.id }, enabled = !p.saving) {
+                        Icon(Icons.Default.MoreVert,label(R.string.menu_named, info.title))
                     }
                 }
             }
@@ -117,7 +130,7 @@ internal enum class Tool(val title: Int) {
 
 @Composable
 internal fun ToolTile(tool: Tool, modifier: Modifier, enabled: Boolean, click: () -> Unit) {
-    Surface(onClick = click, enabled = enabled, shape = CardShape, color = Plate, modifier = modifier) {
+    Surface(onClick = click, enabled = enabled, shape = CardShape, color = Color.Transparent, contentColor = Paper, modifier = modifier.frost()) {
         Column(Modifier.heightIn(min = 90.dp).padding(vertical = 12.dp, horizontal = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             CompositionLocalProvider(LocalContentColor provides if (!enabled) Faint.copy(.45f)

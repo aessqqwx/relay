@@ -59,7 +59,7 @@ private fun PrintDialog(currentText: () -> String, close: () -> Unit) {
             Toast.makeText(context, context.getString(R.string.print_unavailable), Toast.LENGTH_SHORT).show()
         }
     }
-    AlertDialog(
+    RelayDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.print)) },
         text = {

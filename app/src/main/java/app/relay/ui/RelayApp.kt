@@ -119,17 +119,19 @@ fun RelayApp(
     BackHandler(enabled = page != Page.Home && page != Page.Welcome, onBack = back)
     val base = LocalDensity.current
     val scaled = remember(base, appearance.scale) { Density(base.density, base.fontScale * appearance.scale) }
-    CompositionLocalProvider(LocalGlassEnabled provides (appearance.blur && !appearance.lite), LocalMotion provides motion,
+    val backdrop = if (appearance.blur && !appearance.lite) remember { dev.chrisbanes.haze.HazeState() } else null
+    CompositionLocalProvider(LocalBackdrop provides backdrop, LocalMotion provides motion,
         LocalDensity provides scaled) {
         MaterialTheme(typography = relayType, colorScheme = relayColors(appearance.accent.color)) {
             val exportTexts = rememberTextExport(page == Page.Home && !session.active && !practice.busy)
             Surface(color = Ink, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
                 Reveal(motion, appearance.blur && !appearance.lite) {
-                    if (appearance.blur && !appearance.lite && (page in tabs || page==Page.Welcome)) PhoenixGlow()
+                    Backdrop(appearance.snow && motion && (page in tabs || page == Page.Welcome))
                     Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
-                        if (appearance.snow && motion && (page in tabs || page==Page.Welcome)) Snow(Modifier.fillMaxSize())
                         Column(Modifier.widthIn(max = 540.dp).fillMaxSize()) {
-                            if(page != Page.Welcome) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 54.dp),
+                            if(page != Page.Welcome) Row(Modifier.fillMaxWidth()
+                                .frost(androidx.compose.ui.graphics.RectangleShape, Ink, .40f, outline = false)
+                                .padding(horizontal = 16.dp).heightIn(min = 54.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (page !in tabs) BackButton(back)
                                 else Icon(painterResource(R.drawable.signal), null, Modifier.padding(6.dp).size(27.dp), tint = Accent)
@@ -147,8 +149,7 @@ fun RelayApp(
                             AnimatedContent(page, modifier = Modifier.weight(1f), transitionSpec = {
                                 horizontal(if (targetState.ordinal >= initialState.ordinal) 1 else -1,motion)
                             }, label = "page") { visible ->
-                                val opaque = visible !in tabs && visible != Page.Welcome
-                                Box(Modifier.fillMaxSize().background(if(opaque) Ink else androidx.compose.ui.graphics.Color.Transparent)) {
+                                Box(Modifier.fillMaxSize()) {
                                 screenState.SaveableStateProvider(visible.name) {
                                 when (visible) {
                                     Page.Welcome -> Welcome({ navigate(Page.Access) }, { navigate(Page.Home) })
@@ -210,8 +211,8 @@ fun RelayApp(
                             AnimatedVisibility(page in tabs, enter = showBar, exit = hideBar) {
                                 Column {
                                     AnimatedVisibility(page != Page.Practice && practice.background, enter = showBar, exit = hideBar) {
-                                        Surface(onClick = { navigate(Page.Practice) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                            shape = RoundedCornerShape(24.dp), color = Plate) {
+                                        Surface(onClick = { navigate(Page.Practice) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).frost(),
+                                            shape = CardShape, color = androidx.compose.ui.graphics.Color.Transparent, contentColor = Paper) {
                                             Row(Modifier.padding(start = 16.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Text(if (practice.whole) label(R.string.entire_audio) else label(R.string.chunk, practice.index + 1), Modifier.weight(1f))
                                                 TextButton(practice::togglePlayback) { Text(practice.playLabel) }
@@ -244,11 +245,11 @@ private fun RelayNav(motion: Boolean, page: Page, practiceReady: Boolean, naviga
     val start = edge(false)
     val end = edge(true)
     BoxWithConstraints(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth()
-        .clip(RoundedCornerShape(32.dp)).background(Plate).padding(6.dp)) {
+        .frost(RoundedCornerShape(32.dp), opacity = .78f).padding(6.dp)) {
         val width = maxWidth / tabs.size
         val show = width >= 62.dp
         val labelSize = minOf(12f, width.value / 6.9f / LocalDensity.current.fontScale)
-        val fill = Paper.copy(alpha = .11f)
+        val fill = Accent.copy(alpha = .16f)
         // Sample both springs in draw, without measuring the labels on every frame.
         Row(Modifier.fillMaxWidth().selectableGroup().drawBehind {
             val cell = size.width / tabs.size

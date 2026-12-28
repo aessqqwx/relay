@@ -93,7 +93,7 @@ internal fun MaterialEditor(p: Practice, selected: Output?, choose: () -> Unit, 
             val active = i == current.index
             val caption = if (fragment.end > 0) label(R.string.range,fragment.start/1000f,fragment.end/1000f)
                 else label(R.string.chunk,i+1)
-            Column(Modifier.fillMaxWidth().clip(CardShape).background(if (active) Accent.copy(.14f) else Plate)
+            Column(Modifier.fillMaxWidth().frost(tint = if (active) androidx.compose.ui.graphics.lerp(Plate, Accent, .15f) else Plate)
                 .clickable(enabled = !p.saving) {
                     if (active) dialog = Tool.Text else p.select(i)
                 }.padding(16.dp)) {
@@ -116,7 +116,7 @@ internal fun MaterialEditor(p: Practice, selected: Output?, choose: () -> Unit, 
                 if (value.isBlank() && p.hasAudio) listOf(part.copy(text = ""))
                 else markedLines(part,value).map { it.copy(pause = part.pause) }
             }
-            AlertDialog(onDismissRequest = { dialog = null }, title = { Text(label(R.string.edit)) },
+            RelayDialog(onDismissRequest = { dialog = null }, title = { Text(label(R.string.edit)) },
                 text = { Column {
                     OutlinedTextField(value,{ if (it.length <= MAX_TEXT) value = it },minLines = 3,maxLines = 7)
                     Detail(label(R.string.split_tip))
@@ -141,7 +141,7 @@ private fun PauseDialog(initial: Int, close: () -> Unit, save: (Int) -> Unit) {
     var value by rememberSaveable { mutableIntStateOf(initial) }
     var number by rememberSaveable { mutableStateOf(initial.takeIf { it > 0 }?.toString() ?: "4") }
     val seconds = number.toIntOrNull()?.takeIf { it in 1..3600 }
-    AlertDialog(onDismissRequest = close, title = { Text(label(R.string.pause)) },
+    RelayDialog(onDismissRequest = close, title = { Text(label(R.string.pause)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 for (choice in listOf(0,MATCH_LENGTH,1,WAIT_FOR_NEXT)) {
@@ -174,7 +174,7 @@ private fun Timeline(p: Practice) {
     // A gesture previews one revision. Commit once on release so undo moves the entire boundary.
     val playhead = rememberUpdatedState(center)
     val focus = rememberUpdatedState(p.current)
-    Column(Modifier.fillMaxWidth().clip(CardShape).background(Plate).padding(vertical=10.dp)) {
+    Column(Modifier.fillMaxWidth().frost().padding(vertical=10.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Detail("%d:%02d.%02d".format(center.toInt()/60000,center.toInt()/1000%60,center.toInt()/10%100),accent)
             Detail("×%.1f".format(zoom))

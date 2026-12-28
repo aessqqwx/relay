@@ -34,7 +34,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
             practice.record()
         } else micDenied = true
     }
-    if (micDenied) AlertDialog(
+    if (micDenied) RelayDialog(
         onDismissRequest = { micDenied = false },
         title = { Text("Нет доступа к микрофону") },
         text = { Text("Разреши Relay использовать микрофон в настройках Android и снова нажми «Начать запись».") },
@@ -57,7 +57,7 @@ fun PracticeScreen(practice: Practice, selected: Output?, choose: () -> Unit,
         }
     }
     androidx.activity.compose.BackHandler(enabled = practice.editing || practice.busy) { closeEditor() }
-    if (discard) AlertDialog(
+    if (discard) RelayDialog(
         onDismissRequest = { discard = false },
         title = { Text(label(R.string.discard_draft)) },
         text = { Text(label(R.string.discard_hint)) },
